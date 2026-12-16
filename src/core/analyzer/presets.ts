@@ -275,7 +275,7 @@ export const GUIDE_LEVELS: Array<GuidePreset> = [
       id: 'guide_04_cascade_stress',
       title: 'Guide 04: 30-Node Quantum Cascade (Stress Test)',
       dimension: '2D',
-      profile: 'Axioma_128_256',
+      profile: 'Axioma_32_64',
       allowCutoff: false,
       maxTicks: 300,
       initialZoom: 5n,

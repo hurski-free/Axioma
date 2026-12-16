@@ -209,14 +209,6 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
               type="button"
               class="btn tiny"
               :disabled="records.length === 0"
-              @click="copyStatsJson"
-            >
-              {{ copied ? '✓ Copied' : 'Copy JSON' }}
-            </button>
-            <button
-              type="button"
-              class="btn tiny"
-              :disabled="records.length === 0"
               @click="emit('clear')"
             >
               Clear Data
@@ -242,6 +234,17 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
 
         <!-- TAB 2: SUMMARY -->
         <section v-else-if="activeTab === 'summary'" class="summary-section">
+          <div class="summary-toolbar">
+            <span class="summary-hint">Aggregated benchmark &amp; telemetry metrics</span>
+            <button
+              type="button"
+              class="btn tiny"
+              :disabled="records.length === 0"
+              @click="copyStatsJson"
+            >
+              {{ copied ? '✓ Copied JSON' : 'Copy Summary JSON' }}
+            </button>
+          </div>
           <div class="summary-grid">
             <div class="metric-card">
               <span class="metric-label">Recorded Ticks</span>
@@ -435,6 +438,20 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: 12px;
+}
+
+.summary-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.summary-hint {
+  font-size: 11px;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
 }
 
 .metric-card {

@@ -24,7 +24,8 @@ const emit = defineEmits<{
 }>();
 
 const profiles: ProfileId[] = ['Axioma_16_32', 'Axioma_32_64', 'Axioma_64_128', 'Axioma_128_256'];
-const dimensions: Dimension[] = ['1D', '2D', '3D'];
+// const dimensions: Dimension[] = ['1D', '2D', '3D'];
+const dimensions: Dimension[] = ['1D', '2D'];
 
 function onGuideChange(e: Event): void {
   const val = (e.target as HTMLSelectElement).value;

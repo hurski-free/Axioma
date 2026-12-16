@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org",
   "title": "Axioma Data Contracts & Templates",
   "notes": [
-    "In TypeScript presets (src/core/analyzer/presets.ts), zone coordinates (x, y, z, radiusSq) and threshold minValue use bigint literals (e.g. 0n, 1600n, 60n).",
+    "In TypeScript presets (src/core/analyzer/presets.ts), zone coordinates (x, y, z, radiusSq), initialZoom, and threshold minValue use bigint literals (e.g. 0n, 1600n, 60n).",
     "In runtime JSON import/export (ArtifactBundle / LibraryBundle), all numbers are standard JSON numbers or numeric strings.",
     "Lifecycle triggers (conditionExpr) fire strictly when the evaluated arithmetic result is > 0."
   ],
@@ -108,12 +108,13 @@
   },
   "guidePresetTemplate": {
     "level": {
-      "id": "guide_04_example",
-      "title": "Guide 04: Example Title",
+      "id": "guide_06_example",
+      "title": "Guide 06: Example Title",
       "dimension": "1D | 2D | 3D",
       "profile": "Axioma_16_32 | Axioma_32_64 | Axioma_64_128 | Axioma_128_256",
       "allowCutoff": false,
       "maxTicks": 1000,
+      "initialZoom": 1,
       "lockedArtifacts": [],
       "conditions": [
         {
@@ -130,6 +131,18 @@
           "artifactId": "Collector",
           "paramName": "charge",
           "minValue": 60
+        },
+        {
+          "type": "event_count",
+          "eventType": "absorbed",
+          "actorId": "Collector",
+          "minCount": 10
+        },
+        {
+          "type": "entity_count",
+          "templateId": "Quantum",
+          "minCount": 20,
+          "holdTicks": 50
         }
       ]
     },

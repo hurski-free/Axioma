@@ -12,43 +12,59 @@
     "techStack": {
       "platform": "100% Client-Side Web Application (Browser)",
       "frontend": "Vue 3 (Composition API) + TypeScript + Vite — acts strictly as a thin UI wrapper for editing, modals, and telemetry display.",
-      "computeCore": "Pure TypeScript module (src/core/) with a stack-based bytecode VM (8 opcodes: PUSH_CONST, PUSH_SELF_PREV, PUSH_SELF_CURR, PUSH_OTHER, ADD, SUB, MUL, DIV), architected for seamless migration of the hot tick loop into static core.wasm (C / Zig).",
-      "memoryLayout": "Pure SoA (Structure of Arrays) buffer storing EXCLUSIVELY actual user-defined parameters (slots 0..K) with no hardcoded system render offsets.",
-      "renderer": "Isolated Canvas 2D renderer (src/renderer/canvas2d.ts) reading projected coordinates [x, y, z] and active lens RGB [r, g, b], supporting zoom scales from 1 to 10^38."
+      "computeCore": "Dual-backend stack bytecode VM (8 opcodes: PUSH_CONST, PUSH_SELF_PREV, PUSH_SELF_CURR, PUSH_OTHER, ADD, SUB, MUL, DIV) supporting both a reference TypeScript BigInt engine (JsAxiomaVM) and a standalone C-compiled WebAssembly engine (WasmAxiomaVM -> public/core.wasm) with zero-branch specialized kernels per bit-width profile.",
+      "memoryLayout": "Pure SoA (Structure of Arrays) per-slot contiguous memory pools storing EXCLUSIVELY actual user-defined parameters (slots 0..K) with deterministic reverse Swap & Pop compaction and zero per-tick heap allocations.",
+      "renderer": "Isolated Canvas 2D renderer (src/renderer/canvas2d.ts) reading projected coordinates [x, y, z] and active lens RGB [r, g, b], supporting exact BigInt zoom scales from 1 to 10^38."
     }
   },
   "quantizationProfiles": {
-    "description": "Bit-width profiles for storage (N bits) and intermediate formula compute stack (2N bits). Unit scale = 1 register unit (Planck quantum).",
+    "description": "Bit-width profiles defining storage register width (N bits, clamped between ticks) and intermediate formula compute stack width (2N bits, preventing intermediate overflow in products like dx^2 + dy^2). Unit scale = 1 register unit (Planck quantum). In core.wasm, each profile executes on its own specialized native C kernel with zero runtime branching.",
     "profiles": [
       {
         "id": "Axioma_16_32",
         "storageBits": 16,
         "computeBits": 32,
+        "storageRange": "[-32,768 .. 32,767] (int16_t)",
+        "computeRange": "[-2.14e9 .. 2.14e9] (int32_t)",
+        "performanceProfile": "Fastest (~5.8x faster than JS BigInt, lowest L1/L2 cache footprint at 2 bytes/slot).",
         "useCase": "1D circuits, ultra-fast micro-worlds, swarms of 50k+ particles, introductory guide levels."
       },
       {
         "id": "Axioma_32_64",
         "storageBits": 32,
         "computeBits": 64,
-        "useCase": "Sweet spot: high performance for 10k+ particles, ±2.14e9 range, supports player-built multi-register logic gates."
+        "storageRange": "[-2.14e9 .. 2.14e9] (int32_t)",
+        "computeRange": "[-9.22e18 .. 9.22e18] (int64_t)",
+        "performanceProfile": "Sweet spot (~4.9x faster than JS BigInt, hardware 64-bit instructions with overflow intrinsics).",
+        "useCase": "Default engineering profile: high performance for 10k+ particles, supports multi-register logic gates and 2D/3D mechanics."
       },
       {
         "id": "Axioma_64_128",
         "storageBits": 64,
         "computeBits": 128,
+        "storageRange": "[-9.22e18 .. 9.22e18] (int64_t)",
+        "computeRange": "[-1.70e38 .. 1.70e38] (__int128)",
+        "performanceProfile": "High-precision (~2.7x faster than JS BigInt, native 128-bit intermediate registers).",
         "useCase": "Large-scale physics, stellar systems, power laws like 1/r^3."
       },
       {
         "id": "Axioma_128_256",
         "storageBits": 128,
         "computeBits": 256,
+        "storageRange": "[-1.70e38 .. 1.70e38] (__int128)",
+        "computeRange": "[-5.78e76 .. 5.78e76] (custom pointer-based i256_t)",
+        "performanceProfile": "Extreme precision (~2.6x faster than JS BigInt on cosmological 10^30+ numbers with zero GC spikes; higher per-op cost on small numbers due to 256-bit multi-word arithmetic).",
         "useCase": "Extreme cosmology, Stefan-Boltzmann law (T^4), bridges between micro and macro scales."
       }
     ],
-    "overflowBehavior": "Parameter memory between ticks is strictly clamped to N bits (saturation limit / singularity). Within a tick, the formula stack evaluates in 2N bits, and the AST optimizer hoists multiplications ahead of divisions: (a / b) * c => (a * c) / b."
+    "overflowBehavior": "Parameter memory between ticks is strictly clamped to N bits (saturation limit / singularity). Within a tick, the formula stack evaluates in 2N bits, and the AST optimizer hoists multiplications ahead of divisions: (a / b) * c => (a * c) / b (except when divisor and multiplier are identical numeric constants, preserving integer remainder quantization)."
   },
   "corePrimitives": {
-    "spaceDimensions": ["1D", "2D", "3D"],
+    "spaceDimensions": [
+      "1D",
+      "2D",
+      "3D"
+    ],
     "renderBindingsAndLenses": {
       "projectionArchitecture": "The SoA buffer holds no system coordinate or color slots. Each artifact defines output projection formulas for coordinates [x, y, z], while 'Scientific Lens' profiles (including 'Default') are managed globally at the scene level via LensManager. Inside each artifact, users configure [r, g, b] formulas and a non-destructive Mute toggle per lens.",
       "visibilityAndCost": "If R, G, B evaluate to 0 in the active lens (or the lens is muted on that artifact), the artifact is invisible ('dark matter'). Active lens evaluation runs solely during frame rendering and incurs zero simulation action energy."
@@ -74,7 +90,7 @@
       "cutoff": "Optional cutoff filter (cutoffExpr > cutoffThreshold), active only when permitted by the level (allowCutoff: true) or in Architect Sandbox mode."
     },
     "lifecycle": {
-      "description": "Lifecycle reactions driven by arithmetic threshold triggers (conditionExpr > 0), rebuilding the dynamic SoA pool at tick end and emitting events (spawned, absorbed, destroyed).",
+      "description": "Lifecycle reactions driven by arithmetic threshold triggers (conditionExpr > 0), rebuilding the dynamic SoA pool at tick end via deterministic reverse Swap & Pop and emitting events (spawned, absorbed, destroyed).",
       "spawns": "Instantiates template copies with initial parameters computed via formulas over self.<param>.",
       "absorbs": "Contact overlap (conditionExpr > 0), filtered by fundamental parameters present on the target (requiredTargetParams). Supports absorber parameter gains (absorberEffects), mutual destruction (destroySelf), and reaction spawn products (spawns over self and target).",
       "destroys": "Self-destruction of an artifact when conditionExpr > 0."
@@ -83,21 +99,22 @@
   "simulationLifecycle": {
     "designPhase_t0": "Editing formulas (with IDE autocomplete, silent syntax validation while typing, and an expanded multi-line modal editor), parameter/block priority, coordinate bindings, lenses, lifecycle rules, and activity toggles (Toggle/Mute) with live canvas preview.",
     "compileStep": "Upon pressing 'Run' or 'Step', muted items are stripped (while start-muted scene artifacts remain registered as self-contained Spawn templates), macros are inlined, blocks flatten into SoA slots, and bytecode is generated for physics, lenses, and lifecycle rules.",
-    "runPhase_t1_to_T": "Complete lock on any changes to formulas, parameters, and lens definitions (honest experiment). Only switching between pre-defined 'Scientific Lenses', camera pan/zoom, and resetting to t=0 are permitted."
+    "runPhase_t1_to_T": "Complete lock on any changes to formulas, parameters, and lens definitions (honest experiment). Only switching between pre-defined 'Scientific Lenses', camera pan/zoom, inspecting telemetry charts, and resetting to t=0 are permitted."
   },
   "modesAndArchitecture": {
-    "modes": "Unrestricted switching between 'Guide Levels' (interactive onboarding into physics and engine mechanics with formula hints) and 'Architect Sandbox' (free configuration of 1D/2D/3D, Axioma_N_2N profile, and allowCutoff), plus a 13-step interactive Onboarding Tour with multi-zone clip-path cutouts and action-gated progression.",
+    "modes": "Unrestricted switching between 'Guide Levels' (interactive onboarding into physics and engine mechanics with formula hints and pre-configured initialZoom) and 'Architect Sandbox' (free configuration of 1D/2D/3D, profile Axioma_N_2N, and allowCutoff), plus a 13-step interactive Onboarding Tour with multi-zone clip-path cutouts and action-gated progression.",
     "scoringMetric": "Action Energy (Principle of Least Action) — computed via an O(1) formula at the end of each tick based on active operations, field evaluations, lifecycle checks, and spawns (lenses are free).",
     "currentCodebaseStructure": {
-      "core": "src/core/{types, parser, compiler, vm, analyzer}",
+      "core": "src/core/{types, parser, compiler, vm/{types, stack, js-vm, wasm-vm, index}, analyzer}",
+      "wasmCore": "src/wasm/{vm_types.h, int256.h, vm_kernel.inc, core.c} -> public/core.wasm",
       "renderer": "src/renderer/canvas2d.ts",
       "composables": "src/composables/{useSimulation.ts, useLibrary.ts, useConfirm.ts, useAutoComplete.ts, useFormulaModal.ts, useOnboarding.ts}",
-      "uiComponents": "src/components/{ModeSelector, ViewportCanvas, SplitResizer, MacroEditor, BlockLibraryEditor, LensManager, ArtifactCard, ArtifactLifecycle, ArtifactOutputs, FormulaInput, FormulaExpandModal, LibraryModal, ConfirmDialog, ToggleSwitch, OnboardingOverlay}.vue"
+      "uiComponents": "src/components/{ModeSelector, ViewportCanvas, SplitResizer, MacroEditor, BlockLibraryEditor, LensManager, ArtifactCard, ArtifactLifecycle, ArtifactOutputs, FormulaInput, FormulaExpandModal, LibraryModal, StatisticsModal, TelemetryChart, ConfirmDialog, ToggleSwitch, OnboardingOverlay}.vue"
     }
   },
   "nextSteps": [
-    "1. Wire TickEvent stream (spawned, absorbed, destroyed) into LevelAnalyzer (src/core/analyzer/index.ts) to evaluate collision and spawn victory conditions.",
-    "2. Port the hot tick executor (src/core/vm/) to native WebAssembly (core.c / core.zig -> core.wasm) to scale up to hundreds of thousands of particles.",
-    "3. Expand built-in guide levels (multi-register logic gates, wave functions, annihilation) and add 3D projection to the renderer."
+    "1. Add true 3D perspective projection and camera rotation (yaw/pitch) to the renderer when dimension === '3D'.",
+    "2. Display real-time VictoryCondition progress indicators (holdTicks bars, event counters, threshold values) in the viewport HUD.",
+    "3. Expand built-in guide levels (multi-register logic gates, wave interference, annihilation, 3D orbital mechanics)."
   ]
 }
