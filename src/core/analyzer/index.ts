@@ -2,7 +2,8 @@
  * External level evaluator observing AxiomaVM telemetry without mutating simulation state.
  */
 
-import type { RenderPoint } from '../vm/js-vm';
+
+import type { RenderPoint } from '../vm';
 import type { StateBuffer } from '../vm/stack';
 import type { LevelSpec, TargetZone, VictoryCondition } from './level';
 

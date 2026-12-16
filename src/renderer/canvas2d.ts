@@ -5,7 +5,7 @@
 
 import type { TargetZone } from '../core/analyzer/level';
 import type { Dimension } from '../core/types';
-import type { RenderPoint } from '../core/vm/js-vm';
+import type { RenderPoint } from '../core/vm';
 
 export interface CameraState {
   offsetX: number;
