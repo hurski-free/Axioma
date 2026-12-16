@@ -5,6 +5,8 @@
 import type { ASTNode } from '../parser';
 import { OpCode } from '../types';
 
+export const VM_MAX_STACK_DEPTH = 64;
+
 export interface EmitContext {
   getOrCreateSlot: (name: string) => number;
   addConstant: (val: bigint) => number;
@@ -15,15 +17,29 @@ export interface EmitContext {
 export interface EmitResult {
   bytecode: number[];
   opsCount: number;
+  maxStackDepth: number;
 }
 
 export function emitBytecode(root: ASTNode, ctx: EmitContext): EmitResult {
   const bytecode: number[] = [];
   let opsCount = 0;
+  let currentDepth = 0;
+  let maxStackDepth = 0;
+
+  const pushStack = (): void => {
+    currentDepth++;
+    if (currentDepth > maxStackDepth) {
+      maxStackDepth = currentDepth;
+    }
+    if (currentDepth > VM_MAX_STACK_DEPTH) {
+      throw new Error(`Formula exceeds maximum VM stack depth (${VM_MAX_STACK_DEPTH})`);
+    }
+  };
 
   function walk(node: ASTNode): void {
     if (node.type === 'num') {
       bytecode.push(OpCode.PUSH_CONST, ctx.addConstant(node.val));
+      pushStack();
       return;
     }
 
@@ -32,11 +48,13 @@ export function emitBytecode(root: ASTNode, ctx: EmitContext): EmitResult {
         if (node.name.startsWith('self.')) {
           const slot = ctx.getOrCreateSlot(node.name.slice(5));
           bytecode.push(OpCode.PUSH_OTHER, slot);
+          pushStack();
           return;
         }
         if (node.name.startsWith('target.')) {
           const slot = ctx.getOrCreateSlot(node.name.slice(7));
           bytecode.push(OpCode.PUSH_SELF_PREV, slot);
+          pushStack();
           return;
         }
       }
@@ -48,12 +66,14 @@ export function emitBytecode(root: ASTNode, ctx: EmitContext): EmitResult {
       } else {
         bytecode.push(OpCode.PUSH_SELF_PREV, slot);
       }
+      pushStack();
       return;
     }
 
     if (node.type === 'bin') {
       walk(node.left);
       walk(node.right);
+      currentDepth--; // binary op pops 2 values and pushes 1
 
       switch (node.op) {
         case '+':
@@ -77,5 +97,5 @@ export function emitBytecode(root: ASTNode, ctx: EmitContext): EmitResult {
   }
 
   walk(root);
-  return { bytecode, opsCount };
+  return { bytecode, opsCount, maxStackDepth };
 }

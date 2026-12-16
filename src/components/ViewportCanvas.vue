@@ -10,6 +10,8 @@ let wheelAccumulator = 0;
 const WHEEL_THRESHOLD = 40;
 
 const props = defineProps<{
+  backend: 'js' | 'wasm';
+  wasmAvailable: boolean;
   points: RenderPoint[];
   zones: TargetZone[];
   dimension: Dimension;
@@ -20,6 +22,7 @@ const props = defineProps<{
   isRunning: boolean;
   activeLens: string;
   lenses: string[];
+  initialZoom?: bigint;
 }>();
 
 const emit = defineEmits<{
@@ -28,6 +31,8 @@ const emit = defineEmits<{
   step: [];
   reset: [];
   selectLens: [lens: string];
+  openStats: [];
+  selectBackend: [backend: 'js' | 'wasm'];
 }>();
 
 const viewportRef = ref<HTMLElement | null>(null);
@@ -103,7 +108,7 @@ function onWheel(e: WheelEvent): void {
 function resetCamera(): void {
   offsetX.value = 0;
   offsetY.value = 0;
-  zoomScale.value = 1n;
+  zoomScale.value = props.initialZoom && props.initialZoom > 0n ? props.initialZoom : 1n;
   draw();
 }
 
@@ -124,6 +129,12 @@ function handleResize(): void {
 
 watch(() => props.points, draw);
 watch(zoomScale, draw);
+
+watch(
+  () => props.initialZoom,
+  () => resetCamera(),
+  { immediate: true }
+);
 
 onMounted(() => {
   if (canvasRef.value && viewportRef.value) {
@@ -171,6 +182,19 @@ onUnmounted(() => {
         </select>
       </div>
 
+      <div class="hud-group" title="Select compute backend">
+        <span class="hud-label">Core:</span>
+        <select
+          :value="backend"
+          class="hud-select"
+          @change="emit('selectBackend', ($event.target as HTMLSelectElement).value as 'js' | 'wasm')"
+        >
+          <option value="js">JS (BigInt)</option>
+          <option value="wasm" :disabled="!wasmAvailable">WASM (C)</option>
+        </select>
+      </div>
+
+
       <div class="divider"></div>
 
       <!-- Telemetry -->
@@ -178,6 +202,14 @@ onUnmounted(() => {
         <span>Tick: <strong>{{ tick }}</strong>/{{ maxTicks }}</span>
         <span>Energy: <strong>{{ totalEnergy }}</strong></span>
         <span class="status-badge" :class="displayStatus">{{ displayStatus.toUpperCase() }}</span>
+        <button
+          type="button"
+          class="btn tiny"
+          title="Open VM Performance Profiler"
+          @click="emit('openStats')"
+        >
+          📊 Stats
+        </button>
       </div>
 
       <!-- Zoom & Camera Controls -->

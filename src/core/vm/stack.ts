@@ -1,5 +1,6 @@
 /**
  * Stack-based arithmetic bytecode evaluator operating within 2N compute bounds.
+ * Uses per-slot contiguous arrays (stride = 1) for zero-overhead memory access.
  */
 
 import { OpCode, type ProfileConfig } from '../types';
@@ -8,9 +9,8 @@ export type StateBuffer = BigInt64Array | bigint[];
 
 export interface EvalContext {
   constants: bigint[];
-  currBuf: StateBuffer;
-  nextBuf: StateBuffer;
-  artifactCount: number;
+  currSlots: StateBuffer[];
+  nextSlots: StateBuffer[];
   targetIdx: number;
   sourceIdx: number;
   profile: ProfileConfig;
@@ -19,7 +19,7 @@ export interface EvalContext {
 
 export function evalBytecode(code: number[], ctx: EvalContext): bigint {
   let sp = 0;
-  const { constants, currBuf, nextBuf, artifactCount, targetIdx, sourceIdx, profile, stack } = ctx;
+  const { constants, currSlots, nextSlots, targetIdx, sourceIdx, profile, stack } = ctx;
 
   for (let pc = 0; pc < code.length; pc++) {
     const op = code[pc];
@@ -30,18 +30,15 @@ export function evalBytecode(code: number[], ctx: EvalContext): bigint {
         break;
       }
       case OpCode.PUSH_SELF_PREV: {
-        const slot = code[++pc];
-        stack[sp++] = currBuf[slot * artifactCount + targetIdx];
+        stack[sp++] = currSlots[code[++pc]][targetIdx];
         break;
       }
       case OpCode.PUSH_SELF_CURR: {
-        const slot = code[++pc];
-        stack[sp++] = nextBuf[slot * artifactCount + targetIdx];
+        stack[sp++] = nextSlots[code[++pc]][targetIdx];
         break;
       }
       case OpCode.PUSH_OTHER: {
-        const slot = code[++pc];
-        stack[sp++] = currBuf[slot * artifactCount + sourceIdx];
+        stack[sp++] = currSlots[code[++pc]][sourceIdx];
         break;
       }
       case OpCode.ADD: {

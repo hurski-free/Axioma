@@ -18,6 +18,7 @@ export interface CompiledParamStep {
 
 export interface CompiledField {
   targetParamName: string;
+  targetSlot: number;
   bytecode: number[];
   opsCount: number;
   cutoffBytecode?: number[];

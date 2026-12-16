@@ -125,7 +125,7 @@ function handleExportAll(): void {
           <div v-for="(bp, idx) in savedBlueprints" :key="idx" class="lib-row">
             <div class="lib-info">
               <strong>{{ bp.name }}</strong>
-              <span class="meta">in: [{{ bp.inputs.join(', ') }}]</span>
+              <span class="meta">params: [{{ bp.params.map((p) => p.name).join(', ') }}]</span>
             </div>
             <div class="lib-actions">
               <button

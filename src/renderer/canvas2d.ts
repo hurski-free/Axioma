@@ -5,12 +5,24 @@
 
 import type { TargetZone } from '../core/analyzer/level';
 import type { Dimension } from '../core/types';
-import type { RenderPoint } from '../core/vm';
+import type { RenderPoint } from '../core/vm/js-vm';
 
 export interface CameraState {
   offsetX: number;
   offsetY: number;
   scale: bigint; // how many simulation units fit into 1 screen pixel (>= 1n)
+}
+
+function bigintSqrt(value: bigint): bigint {
+  if (value <= 0n) return 0n;
+  if (value < 4n) return 1n;
+  let x0 = value;
+  let x1 = (x0 + value / x0) >> 1n;
+  while (x1 < x0) {
+    x0 = x1;
+    x1 = (x0 + value / x0) >> 1n;
+  }
+  return x0;
 }
 
 export class Canvas2DRenderer {
@@ -64,7 +76,8 @@ export class Canvas2DRenderer {
     for (const zone of zones) {
       const zx = centerX + Number(zone.x / scale);
       const zy = dimension === '1D' ? centerY : centerY - Number(zone.y / scale);
-      const radiusPx = Math.max(6, Math.sqrt(Number(zone.radiusSq)) / Number(scale));
+      const zoneRadiusUnits = bigintSqrt(zone.radiusSq);
+      const radiusPx = Math.max(6, Number(zoneRadiusUnits / scale));
 
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
       ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';

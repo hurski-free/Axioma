@@ -40,6 +40,7 @@ export interface LevelSpec {
   profile: ProfileId;
   allowCutoff: boolean;
   maxTicks: number;
+  initialZoom?: bigint;
   lockedArtifacts: ArtifactSpec[]; // pre-existing entities that user cannot edit/delete
   conditions: VictoryCondition[];
 }

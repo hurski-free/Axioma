@@ -8,6 +8,10 @@ import { type ASTNode, parseExpr } from './ast';
 
 const MAX_MACRO_DEPTH = 32;
 
+function isSameNumericConstant(a: ASTNode, b: ASTNode): boolean {
+  return a.type === 'num' && b.type === 'num' && a.val === b.val;
+}
+
 export function resolveAndOptimizeAST(
   node: ASTNode,
   macros: Map<string, MacroDef>,
@@ -51,14 +55,27 @@ export function resolveAndOptimizeAST(
   const left = resolveAndOptimizeAST(node.left, macros, substitutions, depth);
   const right = resolveAndOptimizeAST(node.right, macros, substitutions, depth);
 
-  // Hoist multiplication before division: (a / b) * c => (a * c) / b
-  if (node.op === '*' && left.type === 'bin' && left.op === '/') {
-    return {
-      type: 'bin',
-      op: '/',
-      left: { type: 'bin', op: '*', left: left.left, right },
-      right: left.right,
-    };
+  if (node.op === '*') {
+    // Hoist multiplication before division: (a / b) * c => (a * c) / b
+    // Skip when b and c are identical constants to preserve integer quantization patterns
+    if (left.type === 'bin' && left.op === '/' && !isSameNumericConstant(left.right, right)) {
+      return {
+        type: 'bin',
+        op: '/',
+        left: { type: 'bin', op: '*', left: left.left, right },
+        right: left.right,
+      };
+    }
+
+    // Symmetric case: c * (a / b) => (c * a) / b
+    if (right.type === 'bin' && right.op === '/' && !isSameNumericConstant(right.right, left)) {
+      return {
+        type: 'bin',
+        op: '/',
+        left: { type: 'bin', op: '*', left, right: right.left },
+        right: right.right,
+      };
+    }
   }
 
   return { type: 'bin', op: node.op, left, right };

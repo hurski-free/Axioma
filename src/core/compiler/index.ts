@@ -162,6 +162,7 @@ export function compileWorld(
 
       fields.push({
         targetParamName: field.targetParam,
+        targetSlot: getOrCreateSlot(field.targetParam),
         bytecode,
         opsCount,
         cutoffBytecode,

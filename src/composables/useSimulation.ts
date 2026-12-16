@@ -1,19 +1,26 @@
 /**
- * Composable bridging declarative editor specs with AxiomaVM and LevelAnalyzer.
+ * Composable bridging declarative editor specs with AxiomaVM (JS / WASM) and LevelAnalyzer.
  */
 
-import { ref, type Ref } from 'vue';
+import { ref, shallowRef, type Ref } from 'vue';
+import type { TickRecord } from '../components/StatisticsModal.vue';
 import { LevelAnalyzer, type ExperimentStatus } from '../core/analyzer';
 import type { LevelSpec } from '../core/analyzer/level';
 import { compileWorld } from '../core/compiler';
 import type { ArtifactSpec, BlockBlueprint, MacroDef } from '../core/types';
-import { AxiomaVM, type RenderPoint } from '../core/vm';
+import {
+  createAxiomaVM,
+  preloadWasmCore,
+  type IAxiomaVM,
+  type RenderPoint,
+  type VMBackend,
+} from '../core/vm';
 
 export function useSimulation(
   level: Ref<LevelSpec>,
-  artifacts: Ref<Array<ArtifactSpec>>,
-  macros: Ref<Array<MacroDef>>,
-  blueprints: Ref<Array<BlockBlueprint>>,
+  artifacts: Ref<ArtifactSpec[]>,
+  macros: Ref<MacroDef[]>,
+  blueprints: Ref<BlockBlueprint[]>,
 ) {
   const isRunning = ref(false);
   const isLocked = ref(false);
@@ -21,12 +28,23 @@ export function useSimulation(
   const totalEnergy = ref('0');
   const status = ref<ExperimentStatus>('running');
   const activeLens = ref('Default');
+  const backend = ref<VMBackend>('js');
+  const wasmAvailable = ref(false);
   const compileError = ref<string | null>(null);
   const renderPoints = ref<RenderPoint[]>([]);
+  const tickRecords = shallowRef<TickRecord[]>([]);
 
-  let vm: AxiomaVM | null = null;
+  let vm: IAxiomaVM | null = null;
   let analyzer: LevelAnalyzer | null = null;
   let rafId: number | null = null;
+
+  preloadWasmCore().then((ok) => {
+    wasmAvailable.value = ok;
+  });
+
+  function clearRecords(): void {
+    tickRecords.value = [];
+  }
 
   function syncPoints(): void {
     if (!vm) return;
@@ -41,7 +59,7 @@ export function useSimulation(
         blueprints.value,
         level.value.allowCutoff,
       );
-      vm = new AxiomaVM(world, level.value.profile);
+      vm = createAxiomaVM(world, level.value.profile, backend.value);
       vm.setActiveLens(activeLens.value);
 
       analyzer = new LevelAnalyzer(level.value);
@@ -49,6 +67,7 @@ export function useSimulation(
       tick.value = 0;
       totalEnergy.value = '0';
       status.value = 'running';
+      tickRecords.value = [];
       syncPoints();
       return true;
     } catch (err) {
@@ -64,9 +83,22 @@ export function useSimulation(
     if (!vm || !analyzer || status.value !== 'running') return;
 
     isLocked.value = true;
+
+    const t0 = performance.now();
     vm.stepTick();
+    const durationMs = performance.now() - t0;
 
     const telemetry = vm.getTelemetry();
+    tickRecords.value = [
+      ...tickRecords.value,
+      {
+        tick: telemetry.tick,
+        durationMs,
+        tickEnergy: telemetry.tickEnergy.toString(),
+        entityCount: telemetry.entityCount,
+      },
+    ];
+
     const points = vm.projectRenderPoints();
     renderPoints.value = points;
 
@@ -74,7 +106,7 @@ export function useSimulation(
       telemetry.tick,
       telemetry.totalEnergy,
       points,
-      telemetry.buffer,
+      telemetry.slotBuffers,
       telemetry.paramNameToSlot
     );
 
@@ -94,7 +126,7 @@ export function useSimulation(
   }
 
   function start(): void {
-    if (isRunning.value) return;
+    if (isRunning.value || status.value !== 'running') return;
     if (!isLocked.value && !init()) return;
     isRunning.value = true;
     isLocked.value = true;
@@ -123,6 +155,11 @@ export function useSimulation(
     }
   }
 
+  function setBackend(nextBackend: VMBackend): void {
+    backend.value = nextBackend;
+    reset();
+  }
+
   return {
     isRunning,
     isLocked,
@@ -130,13 +167,18 @@ export function useSimulation(
     totalEnergy,
     status,
     activeLens,
+    backend,
+    wasmAvailable,
     compileError,
     renderPoints,
+    tickRecords,
+    clearRecords,
     init,
     start,
     pause,
     reset,
     stepOnce,
     setLens,
+    setBackend,
   };
 }

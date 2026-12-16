@@ -2,7 +2,7 @@
  * External level evaluator observing AxiomaVM telemetry without mutating simulation state.
  */
 
-import type { RenderPoint } from '../vm';
+import type { RenderPoint } from '../vm/js-vm';
 import type { StateBuffer } from '../vm/stack';
 import type { LevelSpec, TargetZone, VictoryCondition } from './level';
 
@@ -35,7 +35,7 @@ export class LevelAnalyzer {
     tick: number,
     totalEnergy: bigint,
     points: RenderPoint[],
-    buffer: StateBuffer,
+    slotBuffers: StateBuffer[],
     paramNameToSlot: Map<string, number>
   ): EvaluationResult {
     const pointById = new Map<string, RenderPoint>();
@@ -47,7 +47,7 @@ export class LevelAnalyzer {
     });
 
     const conditionsMet = this.spec.conditions.map((cond, idx) =>
-      this.checkCondition(cond, idx, points, pointById, indexById, buffer, paramNameToSlot)
+      this.checkCondition(cond, idx, points, pointById, indexById, slotBuffers, paramNameToSlot)
     );
 
     const allMet = conditionsMet.length > 0 && conditionsMet.every(Boolean);
@@ -73,7 +73,7 @@ export class LevelAnalyzer {
     points: RenderPoint[],
     pointById: Map<string, RenderPoint>,
     indexById: Map<string, number>,
-    buffer: StateBuffer,
+    slotBuffers: StateBuffer[],
     paramNameToSlot: Map<string, number>
   ): boolean {
     if (cond.type === 'zones_hold') {
@@ -124,7 +124,7 @@ export class LevelAnalyzer {
       const slot = paramNameToSlot.get(cond.paramName);
       if (artIdx === undefined || slot === undefined) return false;
 
-      const val = buffer[slot * points.length + artIdx];
+      const val = slotBuffers[slot][artIdx];
       return val >= cond.minValue;
     }
 

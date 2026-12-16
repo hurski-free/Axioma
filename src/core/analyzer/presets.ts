@@ -215,7 +215,7 @@ export const GUIDE_LEVELS: Array<GuidePreset> = [
             kind: 'param',
             name: 'timer',
             initial: 0,
-            formula: '(timer + 1) - ((timer + 1) / 20) * 20',
+            formula: '(timer + 1) - fire * 20',
           },
           { kind: 'param', name: 'fire', initial: 0, formula: 'timer / 19' },
         ],
@@ -268,6 +268,214 @@ export const GUIDE_LEVELS: Array<GuidePreset> = [
           destroys: [],
         },
       },
+    ],
+  },
+  {
+    level: {
+      id: 'guide_04_cascade_stress',
+      title: 'Guide 04: 30-Node Quantum Cascade (Stress Test)',
+      dimension: '2D',
+      profile: 'Axioma_32_64',
+      allowCutoff: false,
+      maxTicks: 300,
+      initialZoom: 5n,
+      lockedArtifacts: [],
+      conditions: [
+        {
+          type: 'param_threshold',
+          artifactId: 'FinalCollector_01',
+          paramName: 'totalCharge',
+          minValue: 20000n,
+        },
+      ],
+    },
+    description:
+      'Benchmark cascade: 10 Primary Emitters fire QuantaA directly from their centers across 1,200 units into 10 Relay Transceivers (firing QuantaB upon 2x energy buildup) toward 10 Final Collectors.',
+    hints: [
+      'Camera scale is pre-configured (1px = 5) to fit the entire 2,400-unit cascade bridge.',
+      'Switch to "EnergySpectrum" lens in the top HUD to inspect charge buildup in relays and collectors.',
+      'Open "⏱ Perf" in the HUD to monitor entity count, per-tick Action Energy, and stepTick() latency.',
+    ],
+    macros: [
+      {
+        name: 'distSq2D',
+        args: ['x1', 'y1', 'x2', 'y2'],
+        expr: '(x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2)',
+      },
+      {
+        name: 'waveHarmonic',
+        args: ['p', 'f'],
+        expr: '((p * f + 17) * (p - f) / 64) - ((p * p) / 128)',
+      },
+    ],
+    blueprints: [],
+    artifacts: [
+      // Template 1: Primary Quantum (Stage 1 -> Stage 2, distance 1200, flight time ~80-100 ticks)
+      {
+        id: 'QuantaA',
+        muted: true,
+        items: [
+          { kind: 'param', name: 'qEnergyA', initial: 10, formula: 'qEnergyA' },
+          { kind: 'param', name: 'vx', initial: 12, formula: 'vx' },
+          { kind: 'param', name: 'vy', initial: 0, formula: 'vy' },
+          { kind: 'param', name: 'x', initial: 0, formula: 'x + vx' },
+          { kind: 'param', name: 'y', initial: 0, formula: 'y + vy' },
+          { kind: 'param', name: 'spin', initial: 7, formula: 'waveHarmonic(age, spin) + 13' },
+          { kind: 'param', name: 'flux', initial: 3, formula: 'waveHarmonic(spin, qEnergyA) / 4' },
+          { kind: 'param', name: 'age', initial: 0, formula: 'age + 1' },
+        ],
+        fields: [],
+        positionBindings: { x: 'x', y: 'y' },
+        lenses: [
+          { name: 'Default', r: '56', g: '189', b: '248' },
+          { name: 'EnergySpectrum', r: '80', g: '220', b: '255' },
+        ],
+        lifecycle: {
+          spawns: [],
+          absorbs: [],
+          destroys: [{ id: 'decay_a', conditionExpr: 'age - 100' }],
+        },
+      },
+
+      // Template 2: Secondary Quantum (Stage 2 -> Stage 3, distance 1200, flight time ~100-120 ticks)
+      {
+        id: 'QuantaB',
+        muted: true,
+        items: [
+          { kind: 'param', name: 'qEnergyB', initial: 20, formula: 'qEnergyB' },
+          { kind: 'param', name: 'vx', initial: 10, formula: 'vx' },
+          { kind: 'param', name: 'vy', initial: 0, formula: 'vy' },
+          { kind: 'param', name: 'x', initial: 0, formula: 'x + vx' },
+          { kind: 'param', name: 'y', initial: 0, formula: 'y + vy' },
+          { kind: 'param', name: 'spin', initial: 11, formula: 'waveHarmonic(age, spin) + 19' },
+          { kind: 'param', name: 'flux', initial: 5, formula: 'waveHarmonic(spin, qEnergyB) / 4' },
+          { kind: 'param', name: 'age', initial: 0, formula: 'age + 1' },
+        ],
+        fields: [],
+        positionBindings: { x: 'x', y: 'y' },
+        lenses: [
+          { name: 'Default', r: '244', g: '114', b: '182' },
+          { name: 'EnergySpectrum', r: '255', g: '140', b: '60' },
+        ],
+        lifecycle: {
+          spawns: [],
+          absorbs: [],
+          destroys: [{ id: 'decay_b', conditionExpr: 'age - 400' }],
+        },
+      },
+
+      // Stage 1: 10 Primary Emitters at x = -1200 (fire 2 quanta per tick straight from center)
+      ...Array.from({ length: 10 }, (_, idx): ArtifactSpec => {
+        const yPos = (idx - 4.5) * 220;
+        const num = String(idx + 1).padStart(2, '0');
+        return {
+          id: `Emitter_${num}`,
+          items: [
+            { kind: 'param', name: 'x', initial: -1200, formula: 'x' },
+            { kind: 'param', name: 'y', initial: yPos, formula: 'y' },
+          ],
+          fields: [],
+          positionBindings: { x: 'x', y: 'y' },
+          lenses: [
+            { name: 'Default', r: '250', g: '204', b: '21' },
+            { name: 'EnergySpectrum', r: '250', g: '204', b: '21' },
+          ],
+          lifecycle: {
+            spawns: [
+              {
+                id: 'fire_burst_a',
+                conditionExpr: '1',
+                payloads: [
+                  { templateArtifactId: 'QuantaA', initBindings: { x: 'self.x', y: 'self.y', vx: '12' } },
+                  { templateArtifactId: 'QuantaA', initBindings: { x: 'self.x', y: 'self.y', vx: '15' } },
+                ],
+              },
+            ],
+            absorbs: [],
+            destroys: [],
+          },
+        };
+      }),
+
+      // Stage 2: 10 Relay Transceivers at x = 0 (absorb QuantaA, fire 2x QuantaB at buffer >= 20)
+      ...Array.from({ length: 10 }, (_, idx): ArtifactSpec => {
+        const yPos = (idx - 4.5) * 220;
+        const num = String(idx + 1).padStart(2, '0');
+        return {
+          id: `Relay_${num}`,
+          items: [
+            { kind: 'param', name: 'x', initial: 0, formula: 'x' },
+            { kind: 'param', name: 'y', initial: yPos, formula: 'y' },
+            { kind: 'param', name: 'discharge', initial: 0, formula: 'buffer / 20' },
+            { kind: 'param', name: 'buffer', initial: 0, formula: 'buffer - discharge * 20' },
+          ],
+          fields: [],
+          positionBindings: { x: 'x', y: 'y' },
+          lenses: [
+            { name: 'Default', r: '168', g: '85', b: '247' },
+            { name: 'EnergySpectrum', r: 'buffer * 12', g: '100', b: '255' },
+          ],
+          lifecycle: {
+            spawns: [
+              {
+                id: 'relay_fire_b',
+                conditionExpr: 'discharge',
+                payloads: [
+                  { templateArtifactId: 'QuantaB', initBindings: { x: 'self.x', y: 'self.y', vx: '10' } },
+                  { templateArtifactId: 'QuantaB', initBindings: { x: 'self.x', y: 'self.y', vx: '13' } },
+                ],
+              },
+            ],
+            absorbs: [
+              {
+                id: 'absorb_a',
+                requiredTargetParams: ['qEnergyA'],
+                conditionExpr: '2500 - distSq2D(self.x, self.y, target.x, target.y)',
+                destroySelf: false,
+                absorberEffects: {
+                  buffer: 'self.buffer + target.qEnergyA',
+                },
+              },
+            ],
+            destroys: [],
+          },
+        };
+      }),
+
+      // Stage 3: 10 Final Collectors at x = 1200 (absorb QuantaB)
+      ...Array.from({ length: 10 }, (_, idx): ArtifactSpec => {
+        const yPos = (idx - 4.5) * 220;
+        const num = String(idx + 1).padStart(2, '0');
+        return {
+          id: `FinalCollector_${num}`,
+          items: [
+            { kind: 'param', name: 'x', initial: 1200, formula: 'x' },
+            { kind: 'param', name: 'y', initial: yPos, formula: 'y' },
+            { kind: 'param', name: 'totalCharge', initial: 0, formula: 'totalCharge' },
+          ],
+          fields: [],
+          positionBindings: { x: 'x', y: 'y' },
+          lenses: [
+            { name: 'Default', r: '52', g: '211', b: '153' },
+            { name: 'EnergySpectrum', r: 'totalCharge / 20', g: '255', b: '120' },
+          ],
+          lifecycle: {
+            spawns: [],
+            absorbs: [
+              {
+                id: 'absorb_b',
+                requiredTargetParams: ['qEnergyB'],
+                conditionExpr: '2500 - distSq2D(self.x, self.y, target.x, target.y)',
+                destroySelf: false,
+                absorberEffects: {
+                  totalCharge: 'self.totalCharge + target.qEnergyB',
+                },
+              },
+            ],
+            destroys: [],
+          },
+        };
+      }),
     ],
   },
 ];

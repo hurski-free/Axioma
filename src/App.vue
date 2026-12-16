@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 
 import ConfirmDialog from './components/ConfirmDialog.vue';
 import FormulaExpandModal from './components/FormulaExpandModal.vue';
+import StatisticModal from './components/StatisticsModal.vue';
 
 import ArtifactCard from './components/ArtifactCard.vue';
 import BlockLibraryEditor from './components/BlockLibraryEditor.vue';
@@ -50,6 +51,7 @@ const sidebarWidth = ref(540);
 const isSidebarCollapsed = ref(false);
 
 const showLibrary = ref(false);
+const showStatisticModal = ref(false);
 const initialModalJson = ref('');
 
 const collapsedMap = ref<Record<string, boolean>>({});
@@ -495,6 +497,8 @@ onUnmounted(() => sim.pause());
     />
 
     <ViewportCanvas
+      :backend="sim.backend.value"
+      :wasm-available="sim.wasmAvailable.value"
       :points="sim.renderPoints.value"
       :zones="targetZones"
       :dimension="activeLevel.dimension"
@@ -505,11 +509,14 @@ onUnmounted(() => sim.pause());
       :is-running="sim.isRunning.value"
       :active-lens="sim.activeLens.value"
       :lenses="sceneLenses"
+      :initial-zoom="activeLevel.initialZoom"
       @start="sim.start"
       @pause="sim.pause"
       @step="sim.stepOnce"
       @reset="sim.reset"
       @select-lens="sim.setLens"
+      @open-stats="showStatisticModal = true"
+      @select-backend="sim.setBackend"
     />
 
     <LibraryModal
@@ -544,6 +551,13 @@ onUnmounted(() => sim.pause());
 
     <ConfirmDialog />
     <FormulaExpandModal />
+
+    <StatisticModal
+      :is-open="showStatisticModal"
+      :records="sim.tickRecords.value"
+      @close="showStatisticModal = false"
+      @clear="sim.clearRecords"
+    />
   </div>
 </template>
 
