@@ -275,7 +275,7 @@ export const GUIDE_LEVELS: Array<GuidePreset> = [
       id: 'guide_04_cascade_stress',
       title: 'Guide 04: 30-Node Quantum Cascade (Stress Test)',
       dimension: '2D',
-      profile: 'Axioma_32_64',
+      profile: 'Axioma_128_256',
       allowCutoff: false,
       maxTicks: 300,
       initialZoom: 5n,
@@ -466,6 +466,252 @@ export const GUIDE_LEVELS: Array<GuidePreset> = [
                 id: 'absorb_b',
                 requiredTargetParams: ['qEnergyB'],
                 conditionExpr: '2500 - distSq2D(self.x, self.y, target.x, target.y)',
+                destroySelf: false,
+                absorberEffects: {
+                  totalCharge: 'self.totalCharge + target.qEnergyB',
+                },
+              },
+            ],
+            destroys: [],
+          },
+        };
+      }),
+    ],
+  },
+  {
+    level: {
+      id: 'guide_05_cosmological_128_256',
+      title: 'Guide 05: Cosmological Cascade 10^30 (Axioma_128_256)',
+      dimension: '2D',
+      profile: 'Axioma_128_256',
+      allowCutoff: false,
+      maxTicks: 300,
+      initialZoom: 5000000000000000000000000000n,
+      lockedArtifacts: [],
+      conditions: [
+        {
+          type: 'param_threshold',
+          artifactId: 'FinalCollector_01',
+          paramName: 'totalCharge',
+          minValue: 500000n,
+        },
+      ],
+    },
+    description:
+      'Cosmological 256-bit stress test: 10 Emitters fire high-velocity quanta across 10^30 Planck units. Pairwise distance checks compute squared intervals up to 10^60 (~200 bits) every tick to benchmark 256-bit arithmetic.',
+    hints: [
+      'Numbers beyond 2^53 must be written as exact integer literals in formulas or string initials.',
+      'Intermediate squares (dx^2 + dy^2) reach ~10^60, requiring the 256-bit compute stack of Axioma_128_256.',
+      'Compare "Core: JS (BigInt)" vs "Core: WASM (C)" in Statistics over 300 ticks.',
+    ],
+    macros: [
+      {
+        name: 'distSq2D',
+        args: ['x1', 'y1', 'x2', 'y2'],
+        expr: '(x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2)',
+      },
+      {
+        name: 'cosmoHarmonic',
+        args: ['p', 'f'],
+        expr: '((p * f) / 1000000000000000000000000) - (p / 1000)',
+      },
+    ],
+    blueprints: [],
+    artifacts: [
+      // Template 1: Primary Quantum (distance 10^30, speed 10^28 -> 100 ticks flight)
+      {
+        id: 'QuantaA',
+        muted: true,
+        items: [
+          { kind: 'param', name: 'qEnergyA', initial: 10, formula: 'qEnergyA' },
+          { kind: 'param', name: 'vx', initial: '10000000000000000000000000000', formula: 'vx' },
+          { kind: 'param', name: 'vy', initial: 0, formula: 'vy' },
+          { kind: 'param', name: 'x', initial: 0, formula: 'x + vx' },
+          { kind: 'param', name: 'y', initial: 0, formula: 'y + vy' },
+          {
+            kind: 'param',
+            name: 'flux',
+            initial: '1000000000000000000000000000',
+            formula: 'cosmoHarmonic(x, qEnergyA)',
+          },
+          { kind: 'param', name: 'age', initial: 0, formula: 'age + 1' },
+        ],
+        fields: [],
+        positionBindings: { x: 'x', y: 'y' },
+        lenses: [
+          { name: 'Default', r: '56', g: '189', b: '248' },
+          { name: 'EnergySpectrum', r: '80', g: '220', b: '255' },
+        ],
+        lifecycle: {
+          spawns: [],
+          absorbs: [],
+          destroys: [{ id: 'decay_a', conditionExpr: 'age - 140' }],
+        },
+      },
+
+      // Template 2: Secondary Quantum (distance 10^30, speed 8*10^27 -> 125 ticks flight)
+      {
+        id: 'QuantaB',
+        muted: true,
+        items: [
+          { kind: 'param', name: 'qEnergyB', initial: 20, formula: 'qEnergyB' },
+          { kind: 'param', name: 'vx', initial: '8000000000000000000000000000', formula: 'vx' },
+          { kind: 'param', name: 'vy', initial: 0, formula: 'vy' },
+          { kind: 'param', name: 'x', initial: 0, formula: 'x + vx' },
+          { kind: 'param', name: 'y', initial: 0, formula: 'y + vy' },
+          {
+            kind: 'param',
+            name: 'flux',
+            initial: '2000000000000000000000000000',
+            formula: 'cosmoHarmonic(x, qEnergyB)',
+          },
+          { kind: 'param', name: 'age', initial: 0, formula: 'age + 1' },
+        ],
+        fields: [],
+        positionBindings: { x: 'x', y: 'y' },
+        lenses: [
+          { name: 'Default', r: '244', g: '114', b: '182' },
+          { name: 'EnergySpectrum', r: '255', g: '140', b: '60' },
+        ],
+        lifecycle: {
+          spawns: [],
+          absorbs: [],
+          destroys: [{ id: 'decay_b', conditionExpr: 'age - 160' }],
+        },
+      },
+
+      // Stage 1: 10 Primary Emitters at x = -10^30
+      ...Array.from({ length: 10 }, (_, idx): ArtifactSpec => {
+        const yStr = `${(idx * 2 - 9)}00000000000000000000000000000`;
+        const num = String(idx + 1).padStart(2, '0');
+        return {
+          id: `Emitter_${num}`,
+          items: [
+            { kind: 'param', name: 'x', initial: '-1000000000000000000000000000000', formula: 'x' },
+            { kind: 'param', name: 'y', initial: yStr, formula: 'y' },
+          ],
+          fields: [],
+          positionBindings: { x: 'x', y: 'y' },
+          lenses: [
+            { name: 'Default', r: '250', g: '204', b: '21' },
+            { name: 'EnergySpectrum', r: '250', g: '204', b: '21' },
+          ],
+          lifecycle: {
+            spawns: [
+              {
+                id: 'fire_cosmo_a',
+                conditionExpr: '1',
+                payloads: [
+                  {
+                    templateArtifactId: 'QuantaA',
+                    initBindings: {
+                      x: 'self.x',
+                      y: 'self.y',
+                      vx: '10000000000000000000000000000',
+                    },
+                  },
+                  {
+                    templateArtifactId: 'QuantaA',
+                    initBindings: {
+                      x: 'self.x',
+                      y: 'self.y',
+                      vx: '12000000000000000000000000000',
+                    },
+                  },
+                ],
+              },
+            ],
+            absorbs: [],
+            destroys: [],
+          },
+        };
+      }),
+
+      // Stage 2: 10 Relay Transceivers at x = 0 (capture radius = 3 * 10^28 -> r^2 = 9 * 10^56)
+      ...Array.from({ length: 10 }, (_, idx): ArtifactSpec => {
+        const yStr = `${(idx * 2 - 9)}00000000000000000000000000000`;
+        const num = String(idx + 1).padStart(2, '0');
+        return {
+          id: `Relay_${num}`,
+          items: [
+            { kind: 'param', name: 'x', initial: 0, formula: 'x' },
+            { kind: 'param', name: 'y', initial: yStr, formula: 'y' },
+            { kind: 'param', name: 'discharge', initial: 0, formula: 'buffer / 20' },
+            { kind: 'param', name: 'buffer', initial: 0, formula: 'buffer - discharge * 20' },
+          ],
+          fields: [],
+          positionBindings: { x: 'x', y: 'y' },
+          lenses: [
+            { name: 'Default', r: '168', g: '85', b: '247' },
+            { name: 'EnergySpectrum', r: 'buffer * 12', g: '100', b: '255' },
+          ],
+          lifecycle: {
+            spawns: [
+              {
+                id: 'relay_fire_b',
+                conditionExpr: 'discharge',
+                payloads: [
+                  {
+                    templateArtifactId: 'QuantaB',
+                    initBindings: {
+                      x: 'self.x',
+                      y: 'self.y',
+                      vx: '8000000000000000000000000000',
+                    },
+                  },
+                  {
+                    templateArtifactId: 'QuantaB',
+                    initBindings: {
+                      x: 'self.x',
+                      y: 'self.y',
+                      vx: '10000000000000000000000000000',
+                    },
+                  },
+                ],
+              },
+            ],
+            absorbs: [
+              {
+                id: 'absorb_a',
+                requiredTargetParams: ['qEnergyA'],
+                conditionExpr:
+                  '30000000000000000000000000000 * 30000000000000000000000000000 - distSq2D(self.x, self.y, target.x, target.y)',
+                destroySelf: false,
+                absorberEffects: {
+                  buffer: 'self.buffer + target.qEnergyA',
+                },
+              },
+            ],
+            destroys: [],
+          },
+        };
+      }),
+
+      // Stage 3: 10 Final Collectors at x = +10^30
+      ...Array.from({ length: 10 }, (_, idx): ArtifactSpec => {
+        const yStr = `${(idx * 2 - 9)}00000000000000000000000000000`;
+        const num = String(idx + 1).padStart(2, '0');
+        return {
+          id: `FinalCollector_${num}`,
+          items: [
+            { kind: 'param', name: 'x', initial: '1000000000000000000000000000000', formula: 'x' },
+            { kind: 'param', name: 'y', initial: yStr, formula: 'y' },
+            { kind: 'param', name: 'totalCharge', initial: 0, formula: 'totalCharge' },
+          ],
+          fields: [],
+          positionBindings: { x: 'x', y: 'y' },
+          lenses: [
+            { name: 'Default', r: '52', g: '211', b: '153' },
+            { name: 'EnergySpectrum', r: 'totalCharge / 20', g: '255', b: '120' },
+          ],
+          lifecycle: {
+            spawns: [],
+            absorbs: [
+              {
+                id: 'absorb_b',
+                requiredTargetParams: ['qEnergyB'],
+                conditionExpr:
+                  '30000000000000000000000000000 * 30000000000000000000000000000 - distSq2D(self.x, self.y, target.x, target.y)',
                 destroySelf: false,
                 absorberEffects: {
                   totalCharge: 'self.totalCharge + target.qEnergyB',

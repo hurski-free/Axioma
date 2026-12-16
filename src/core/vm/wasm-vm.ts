@@ -11,6 +11,7 @@ import {
   type ProfileConfig,
   type ProfileId,
 } from '../types';
+import type { StateBuffer } from './stack';
 import type { IAxiomaVM, RenderPoint, TickEvent, VMBackend, VMTelemetry } from './types';
 
 interface WasmExports {
@@ -99,9 +100,6 @@ export class WasmAxiomaVM implements IAxiomaVM {
     this.world = world;
     this.profile = PROFILES[profileId];
 
-    if (this.profile.storageBits > 64) {
-      throw new Error('Axioma_128_256 requires JS BigInt backend');
-    }
     if (this.world.totalSlots > 128) {
       throw new Error('WASM core supports up to 128 parameter slots');
     }
@@ -362,7 +360,9 @@ export class WasmAxiomaVM implements IAxiomaVM {
 
     const constBase = w.ptr_constants() >> 3;
     for (let i = 0; i !== constList.length; i++) {
-      i64[constBase + i] = constList[i];
+      const val = constList[i];
+      i64[constBase + i * 2] = BigInt.asIntN(64, val);
+      i64[constBase + i * 2 + 1] = BigInt.asIntN(64, val >> 64n);
     }
 
     const bcBase = w.ptr_bytecode() >> 2;
@@ -419,15 +419,18 @@ export class WasmAxiomaVM implements IAxiomaVM {
           ? this.world.artifacts[i].id
           : `${tplId}_${uid}`;
 
-      const ro = outBase + i * 4;
-      const rgb = Number(i64[ro + 3]);
+      const ro = outBase + i * 8;
+      const x = (i64[ro + 1] << 64n) | BigInt.asUintN(64, i64[ro + 0]);
+      const y = (i64[ro + 3] << 64n) | BigInt.asUintN(64, i64[ro + 2]);
+      const z = (i64[ro + 5] << 64n) | BigInt.asUintN(64, i64[ro + 4]);
+      const rgb = Number(i64[ro + 6]);
 
       points[i] = {
         id,
         templateId: tplId,
-        x: i64[ro + 0],
-        y: i64[ro + 1],
-        z: i64[ro + 2],
+        x,
+        y,
+        z,
         r: (rgb >> 16) & 0xff,
         g: (rgb >> 8) & 0xff,
         b: rgb & 0xff,
@@ -444,13 +447,35 @@ export class WasmAxiomaVM implements IAxiomaVM {
     const maxEnt = w.get_max_entities();
     const buf = w.memory.buffer;
     const i32 = new Int32Array(buf);
-    const i64 = new BigInt64Array(buf);
 
-    const currBase = w.ptr_curr_buf() >> 3;
-    const slotBuffers = new Array<BigInt64Array>(this.world.totalSlots);
+    const slotBuffers = new Array<StateBuffer>(this.world.totalSlots);
+    const bits = this.profile.storageBits;
+    const rawByteBase = w.ptr_curr_buf();
+
     for (let s = 0; s !== this.world.totalSlots; s++) {
-      const start = currBase + s * maxEnt;
-      slotBuffers[s] = i64.subarray(start, start + count);
+      if (bits === 128) {
+        const arr = new Array<bigint>(count);
+        const src = new BigInt64Array(buf, rawByteBase + s * maxEnt * 16, count * 2);
+        for (let i = 0; i !== count; i++) {
+          const lo = BigInt.asUintN(64, src[i * 2]);
+          const hi = src[i * 2 + 1];
+          arr[i] = (hi << 64n) | lo;
+        }
+        slotBuffers[s] = arr;
+      } else {
+        const view = new BigInt64Array(count);
+        if (bits === 16) {
+          const src = new Int16Array(buf, rawByteBase + s * maxEnt * 2, count);
+          for (let i = 0; i !== count; i++) view[i] = BigInt(src[i]);
+        } else if (bits === 32) {
+          const src = new Int32Array(buf, rawByteBase + s * maxEnt * 4, count);
+          for (let i = 0; i !== count; i++) view[i] = BigInt(src[i]);
+        } else {
+          const src = new BigInt64Array(buf, rawByteBase + s * maxEnt * 8, count);
+          view.set(src);
+        }
+        slotBuffers[s] = view;
+      }
     }
 
     const evCount = w.get_event_count();

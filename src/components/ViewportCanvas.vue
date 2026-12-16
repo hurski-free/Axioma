@@ -162,9 +162,22 @@ onUnmounted(() => {
     <div class="hud" data-tour="hud-controls">
       <!-- Playback Controls -->
       <div class="hud-group" data-tour="hud-playback">
-        <button v-if="!isRunning" class="btn primary small" @click="emit('start')">▶ Run</button>
+        <button
+          v-if="!isRunning"
+          class="btn primary small"
+          :disabled="status !== 'running'"
+          @click="emit('start')"
+        >
+          ▶ Run
+        </button>
         <button v-else class="btn warn small" @click="emit('pause')">❚❚ Pause</button>
-        <button class="btn small" :disabled="isRunning" @click="emit('step')">Step +1</button>
+        <button
+          class="btn small"
+          :disabled="isRunning || status !== 'running'"
+          @click="emit('step')"
+        >
+          Step +1
+        </button>
         <button class="btn small" @click="emit('reset')">↺ Reset</button>
       </div>
 

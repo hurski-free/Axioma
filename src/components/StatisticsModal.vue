@@ -24,6 +24,7 @@ const emit = defineEmits<{
 
 const activeTab = ref<MainTab>('charts');
 const activeChart = ref<ChartTab>('combined');
+const copied = ref(false);
 
 const chartTabs: Array<{ id: ChartTab; label: string }> = [
   { id: 'duration', label: 'Execution Time (ms)' },
@@ -157,6 +158,26 @@ function onKeyDown(e: KeyboardEvent): void {
   }
 }
 
+async function copyStatsJson(): Promise<void> {
+  if (props.records.length === 0) return;
+
+  const payload = {
+    recordedTicks: stats.value.count,
+    avgTickTimeMs: Number(stats.value.avgMs.toFixed(3)),
+    minTickTimeMs: Number(stats.value.minMs.toFixed(3)),
+    maxTickTimeMs: Number(stats.value.maxMs.toFixed(3)),
+    peakActiveEntities: stats.value.peakEntities,
+    totalRecordedEnergy: stats.value.totalEnergy.toString(),
+    totalComputeTimeMs: Number(stats.value.totalMs.toFixed(3)),
+  };
+
+  await navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
+  copied.value = true;
+  setTimeout(() => {
+    copied.value = false;
+  }, 1500);
+}
+
 onMounted(() => window.addEventListener('keydown', onKeyDown));
 onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
 </script>
@@ -184,7 +205,20 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
           </div>
 
           <div class="header-actions">
-            <button type="button" class="btn tiny" :disabled="records.length === 0" @click="emit('clear')">
+            <button
+              type="button"
+              class="btn tiny"
+              :disabled="records.length === 0"
+              @click="copyStatsJson"
+            >
+              {{ copied ? '✓ Copied' : 'Copy JSON' }}
+            </button>
+            <button
+              type="button"
+              class="btn tiny"
+              :disabled="records.length === 0"
+              @click="emit('clear')"
+            >
               Clear Data
             </button>
             <button type="button" class="btn tiny danger" @click="emit('close')">✕</button>
