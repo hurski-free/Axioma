@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org",
+  "title": "Axioma Data Contracts & Templates",
+  "notes": [
+    "In TypeScript presets (src/core/analyzer/presets.ts), zone coordinates (x, y, z, radiusSq) and threshold minValue use bigint literals (e.g. 0n, 1600n, 60n).",
+    "In runtime JSON import/export (ArtifactBundle / LibraryBundle), all numbers are standard JSON numbers or numeric strings.",
+    "Lifecycle triggers (conditionExpr) fire strictly when the evaluated arithmetic result is > 0."
+  ],
+  "artifactBundleTemplate": {
+    "version": 1,
+    "kind": "artifact_bundle",
+    "artifact": {
+      "id": "Oscillator",
+      "muted": false,
+      "items": [
+        {
+          "kind": "block",
+          "instanceName": "Motion",
+          "blueprintId": "bp_harmonic",
+          "initialOverrides": { "x": 80 },
+          "muted": false
+        },
+        {
+          "kind": "param",
+          "name": "energy",
+          "initial": 100,
+          "formula": "energy",
+          "muted": false
+        }
+      ],
+      "fields": [
+        {
+          "name": "Gravity",
+          "targetParam": "Motion.vx",
+          "formula": "(self.energy * (self.x - target.x)) / 1000",
+          "cutoffExpr": "(self.x - target.x) * (self.x - target.x)",
+          "cutoffThreshold": 40000,
+          "muted": false
+        }
+      ],
+      "positionBindings": {
+        "x": "Motion.x",
+        "y": "0",
+        "z": "0"
+      },
+      "lenses": [
+        {
+          "name": "Default",
+          "r": "56",
+          "g": "189",
+          "b": "248",
+          "muted": false
+        }
+      ],
+      "lifecycle": {
+        "spawns": [
+          {
+            "id": "emit_quantum",
+            "conditionExpr": "fire",
+            "payloads": [
+              {
+                "templateArtifactId": "Quantum",
+                "initBindings": { "x": "self.x", "y": "self.y" }
+              }
+            ],
+            "muted": false
+          }
+        ],
+        "absorbs": [
+          {
+            "id": "capture_quantum",
+            "requiredTargetParams": ["quantumEnergy"],
+            "conditionExpr": "144 - ((self.x - target.x) * (self.x - target.x))",
+            "destroySelf": false,
+            "absorberEffects": {
+              "energy": "self.energy + target.quantumEnergy"
+            },
+            "spawns": [],
+            "muted": false
+          }
+        ],
+        "destroys": [
+          {
+            "id": "decay",
+            "conditionExpr": "age - 100",
+            "muted": false
+          }
+        ]
+      }
+    },
+    "blueprints": [
+      {
+        "id": "bp_harmonic",
+        "name": "Harmonic1D",
+        "params": [
+          { "name": "vx", "initial": 0, "formula": "vx - (x / 16)" },
+          { "name": "x", "initial": 0, "formula": "x + vx" }
+        ]
+      }
+    ],
+    "macros": [
+      {
+        "name": "sq",
+        "args": ["a"],
+        "expr": "a * a"
+      }
+    ]
+  },
+  "guidePresetTemplate": {
+    "level": {
+      "id": "guide_04_example",
+      "title": "Guide 04: Example Title",
+      "dimension": "1D | 2D | 3D",
+      "profile": "Axioma_16_32 | Axioma_32_64 | Axioma_64_128 | Axioma_128_256",
+      "allowCutoff": false,
+      "maxTicks": 1000,
+      "lockedArtifacts": [],
+      "conditions": [
+        {
+          "type": "zones_hold",
+          "targetArtifactIds": ["Probe"],
+          "minRequiredCount": 1,
+          "zones": [
+            { "id": "zone_1", "x": 0, "y": 0, "z": 0, "radiusSq": 1600 }
+          ],
+          "holdTicks": 100
+        },
+        {
+          "type": "param_threshold",
+          "artifactId": "Collector",
+          "paramName": "charge",
+          "minValue": 60
+        }
+      ]
+    },
+    "description": "Concise physical objective for the player.",
+    "hints": [
+      "First arithmetic or physics hint.",
+      "Second formula optimization hint."
+    ],
+    "macros": [],
+    "blueprints": [],
+    "artifacts": []
+  }
+}
