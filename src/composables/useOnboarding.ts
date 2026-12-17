@@ -34,7 +34,6 @@ export const ONBOARDING_LEVEL: LevelSpec = {
   profile: 'Axioma_32_64',
   allowCutoff: true,
   maxTicks: 999999,
-  lockedArtifacts: [],
   conditions: [],
 };
 
