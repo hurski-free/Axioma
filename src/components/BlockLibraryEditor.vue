@@ -8,6 +8,8 @@ const props = defineProps<{
   blueprints: Array<BlockBlueprint>;
   macros: Array<MacroDef>;
   locked: boolean;
+  canAdd?: boolean;
+  lockedIds?: Array<string>;
 }>();
 
 const emit = defineEmits<{
@@ -79,6 +81,11 @@ function moveParam(bp: BlockBlueprint, pIdx: number, dir: -1 | 1): void {
   if (target < 0 || target >= bp.params.length) return;
   const [item] = bp.params.splice(pIdx, 1);
   bp.params.splice(target, 0, item);
+}
+
+function isBpLocked(bp: BlockBlueprint): boolean {
+  if (props.locked) return true;
+  return props.lockedIds?.includes(bp.id) ?? false;
 }
 
 function removeParam(bp: BlockBlueprint, pIdx: number): void {
@@ -173,7 +180,7 @@ function handleParamNameBlur(bp: BlockBlueprint, pIdx: number): void {
   <section class="panel-section" data-tour="blueprints-panel">
     <div class="section-header">
       <span class="section-title">Block Blueprints (Stateful)</span>
-      <button class="btn tiny" :disabled="locked" @click="addBlueprint">+ Blueprint</button>
+      <button class="btn tiny" :disabled="locked || canAdd === false" @click="addBlueprint">+ Blueprint</button>
     </div>
 
     <div v-if="blueprints.length === 0" class="empty-hint">No block blueprints defined.</div>
@@ -186,7 +193,7 @@ function handleParamNameBlur(bp: BlockBlueprint, pIdx: number): void {
           class="input-name"
           :class="{ 'input-error': Boolean(getBpNameError(bp, idx)) }"
           :title="getBpNameError(bp, idx) || 'Unique blueprint name'"
-          :disabled="locked"
+          :disabled="isBpLocked(bp)"
           @click.stop
           @focus="handleBpNameFocus(bp, idx)"
           @input="handleBpNameInput(bp, idx)"
@@ -200,7 +207,7 @@ function handleParamNameBlur(bp: BlockBlueprint, pIdx: number): void {
         <button class="btn tiny" title="Copy Block JSON" @click.stop="emit('exportBlueprint', bp)">
           JSON
         </button>
-        <button class="btn tiny danger" :disabled="locked" title="Delete blueprint" @click.stop="removeBlueprint(idx)">
+        <button class="btn tiny danger" :disabled="isBpLocked(bp)" title="Delete blueprint" @click.stop="removeBlueprint(idx)">
           ×
         </button>
       </div>
@@ -213,11 +220,11 @@ function handleParamNameBlur(bp: BlockBlueprint, pIdx: number): void {
 
         <div v-for="(p, pIdx) in bp.params" :key="pIdx" class="row">
           <div class="prio-btns">
-            <button type="button" class="btn-prio" :disabled="locked || pIdx === 0" title="Move up"
+            <button type="button" class="btn-prio" :disabled="isBpLocked(bp) || pIdx === 0" title="Move up"
               @click="moveParam(bp, pIdx, -1)">
               ↑
             </button>
-            <button type="button" class="btn-prio" :disabled="locked || pIdx === bp.params.length - 1" title="Move down"
+            <button type="button" class="btn-prio" :disabled="isBpLocked(bp) || pIdx === bp.params.length - 1" title="Move down"
               @click="moveParam(bp, pIdx, 1)">
               ↓
             </button>
@@ -228,16 +235,16 @@ function handleParamNameBlur(bp: BlockBlueprint, pIdx: number): void {
             :class="{ 'input-error': Boolean(getParamNameError(bp, pIdx)) }"
             :title="getParamNameError(bp, pIdx) || 'Unique parameter name'"
             placeholder="name"
-            :disabled="locked"
+            :disabled="isBpLocked(bp)"
             @focus="handleParamNameFocus(bp, pIdx)"
             @input="handleParamNameInput(bp, pIdx)"
             @blur="handleParamNameBlur(bp, pIdx)"
           />
-          <input v-model="p.initial" class="input-init" placeholder="0" :disabled="locked" />
+          <input v-model="p.initial" class="input-init" placeholder="0" :disabled="isBpLocked(bp)" />
           <span>=</span>
           <FormulaInput v-model="p.formula" :suggestions="getBlueprintSuggestions(bp)"
-            :title="`${bp.name}.${p.name} formula`" placeholder="formula" :disabled="locked" />
-          <button class="btn tiny danger" :disabled="locked" @click="removeParam(bp, pIdx)">
+            :title="`${bp.name}.${p.name} formula`" placeholder="formula" :disabled="isBpLocked(bp)" />
+          <button class="btn tiny danger" :disabled="isBpLocked(bp)" @click="removeParam(bp, pIdx)">
             ×
           </button>
         </div>

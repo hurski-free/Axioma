@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 import { buildFieldSuggestions, buildSelfSuggestions } from '../composables/useAutocomplete.ts';
 import { useConfirm } from '../composables/useConfirm';
+import type { ArtifactLockRule } from '../core/analyzer/level';
 import type { ArtifactSpec, BlockBlueprint, BlockInstance, Dimension, MacroDef } from '../core/types';
 
 import ArtifactOutputs from './ArtifactOutputs.vue';
@@ -19,6 +20,8 @@ const props = defineProps<{
   dimension: Dimension;
   allowCutoff: boolean;
   locked: boolean;
+  lockRule?: ArtifactLockRule;
+  canRemove?: boolean;
   collapsed?: boolean;
   availableTemplateIds: Array<string>;
 }>();
@@ -30,12 +33,108 @@ const emit = defineEmits<{
   toggleCollapse: [];
 }>();
 
+const presetParamNames = ref<Set<string>>(
+  new Set(props.artifact.items.map((i) => (i.kind === 'param' ? i.name : i.instanceName)))
+);
+
+watch(
+  () => props.lockRule,
+  () => {
+    presetParamNames.value = new Set(
+      props.artifact.items.map((i) => (i.kind === 'param' ? i.name : i.instanceName))
+    );
+  }
+);
+
 const expandedBlockInits = ref<Record<number, boolean>>({});
 const lastValidArtifactId = ref(props.artifact.id);
 const lastValidItemNames = ref<Record<number, string>>({});
 
 const { ask } = useConfirm();
 const selectedBlueprintId = ref<string>('');
+
+const lockMode = computed(() => props.lockRule?.mode ?? 'editable');
+const isSealed = computed(() => lockMode.value === 'sealed');
+const isStructLocked = computed(
+  () => props.locked || lockMode.value === 'readonly' || lockMode.value === 'sealed' || lockMode.value === 'partial'
+);
+
+const canRemoveCard = computed(() => {
+  if (props.locked) return false;
+  if (props.lockRule?.canRemove !== undefined) {
+    return props.lockRule.canRemove;
+  }
+  if (props.canRemove === false) return false;
+  return lockMode.value === 'editable';
+});
+
+const canAddItems = computed(() => {
+  if (props.locked) return false;
+  if (lockMode.value === 'editable') return true;
+  if (lockMode.value === 'partial') return Boolean(props.lockRule?.canAddItems);
+  return false;
+});
+
+const canEditFields = computed(() => {
+  if (props.locked) return false;
+  if (lockMode.value === 'editable') return true;
+  if (lockMode.value === 'partial') return Boolean(props.lockRule?.canEditFields);
+  return false;
+});
+
+const canEditLifecycle = computed(() => {
+  if (props.locked) return false;
+  if (lockMode.value === 'editable') return true;
+  if (lockMode.value === 'partial') return Boolean(props.lockRule?.canEditLifecycle);
+  return false;
+});
+
+function isCustomAddedItem(name: string): boolean {
+  return (
+    !props.locked &&
+    lockMode.value === 'partial' &&
+    Boolean(props.lockRule?.canAddItems) &&
+    !presetParamNames.value.has(name)
+  );
+}
+
+function canEditParamInitial(paramName: string): boolean {
+  if (props.locked) return false;
+  if (lockMode.value === 'editable') return true;
+  if (lockMode.value === 'partial') {
+    if (props.lockRule?.editableInitials?.includes(paramName)) return true;
+    return isCustomAddedItem(paramName);
+  }
+  return false;
+}
+
+function canEditParamFormula(paramName: string): boolean {
+  if (props.locked) return false;
+  if (lockMode.value === 'editable') return true;
+  if (lockMode.value === 'partial') {
+    if (props.lockRule?.editableFormulas?.includes(paramName)) return true;
+    return isCustomAddedItem(paramName);
+  }
+  return false;
+}
+
+const publicParamNames = computed<Array<string>>(() => {
+  const names = new Array<string>();
+  for (const item of props.artifact.items) {
+    if (item.muted) continue;
+    if (item.kind === 'param') {
+      names.push(item.name);
+    } else {
+      const bp = getBlueprint(item.blueprintId);
+      if (bp) {
+        for (const p of bp.params) {
+          names.push(`${item.instanceName}.${p.name}`);
+        }
+      }
+    }
+  }
+  return names;
+});
 
 const selfSuggestions = computed(() =>
   buildSelfSuggestions(props.artifact, props.blueprints, props.macros)
@@ -210,7 +309,7 @@ function handleItemNameBlur(idx: number): void {
 </script>
 
 <template>
-  <div class="artifact-card" :class="{ muted: artifact.muted }">
+  <div class="artifact-card" :class="{ muted: artifact.muted, sealed: isSealed }">
     <div class="art-header">
       <div class="header-left">
         <button type="button" class="caret-btn" :title="props.collapsed ? 'Expand artifact' : 'Collapse artifact'"
@@ -222,158 +321,184 @@ function handleItemNameBlur(idx: number): void {
           class="input-art-id"
           :class="{ 'input-error': Boolean(artifactIdError) }"
           :title="artifactIdError || 'Unique artifact ID'"
-          :disabled="locked"
+          :disabled="isStructLocked"
           @focus="handleArtifactIdFocus"
           @input="handleArtifactIdInput"
           @blur="handleArtifactIdBlur"
         />
+        <span v-if="lockMode !== 'editable'" class="lock-pill" :class="lockMode">
+          {{ lockMode === 'sealed' ? '⬛ BLACK BOX' : lockMode === 'readonly' ? '🔒 LOCKED' : '✎ PARTIAL' }}
+        </span>
         <span v-if="props.collapsed" class="collapsed-meta">
-          ({{ artifact.items.length }} items · {{ artifact.fields.length }} fields)
+          <template v-if="isSealed">[Sealed Axioms]</template>
+          <template v-else>({{ artifact.items.length }} items · {{ artifact.fields.length }} fields)</template>
         </span>
       </div>
 
       <div class="header-actions">
-        <button class="btn tiny" title="Save to Library" @click="emit('saveTemplate')">Save</button>
-        <button class="btn tiny" title="Copy Artifact JSON" @click="emit('exportJson')">JSON</button>
-        <ToggleSwitch :model-value="!artifact.muted" :disabled="locked"
+        <button v-if="!isSealed" class="btn tiny" title="Save to Library" @click="emit('saveTemplate')">Save</button>
+        <button v-if="!isSealed" class="btn tiny" title="Copy Artifact JSON" @click="emit('exportJson')">JSON</button>
+        <ToggleSwitch :model-value="!artifact.muted" :disabled="isStructLocked"
           :title="artifact.muted ? 'Artifact muted' : 'Artifact active'"
           @update:model-value="artifact.muted = !$event" />
-        <button class="btn tiny danger" :disabled="locked" title="Delete artifact" @click="confirmRemoveArtifact">
+        <button class="btn tiny danger" :disabled="!canRemoveCard" title="Delete artifact" @click="confirmRemoveArtifact">
           ×
         </button>
       </div>
     </div>
 
     <div v-if="!props.collapsed" data-tour="artifact-full-body" class="card-body-wrap">
-      <!-- Unified Ordered List: Parameters & Blocks -->
-      <div data-tour="artifact-execution" class="exec-section">
-        <div class="sub-header">
-          <span class="sub-label">Execution Order (Top → Bottom)</span>
-          <div class="inline-add">
-            <button class="btn tiny" :disabled="locked" @click="addParam">+ Param</button>
-            <template v-if="blueprints.length > 0">
-              <select v-model="selectedBlueprintId" class="select-bp" :disabled="locked">
-                <option value="" disabled>Blueprint...</option>
-                <option v-for="bp in blueprints" :key="bp.id" :value="bp.id">{{ bp.name }}</option>
-              </select>
-              <button class="btn tiny" :disabled="locked || !selectedBlueprintId" @click="addBlockInstance">
-                + Block
-              </button>
-            </template>
-          </div>
+      <!-- Sealed Black Box View -->
+      <div v-if="isSealed" class="sealed-box">
+        <div class="sealed-title">⬛ SEALED ANOMALY — Internal laws &amp; equations are hidden</div>
+        <div class="sealed-sub">
+          Observe its behavior via Scientific Lenses or build probe artifacts to interact with its exposed parameters.
         </div>
-
-        <div v-if="artifact.items.length === 0" class="empty-hint">
-          Empty vacuum entity. Add a parameter or block above.
+        <div v-if="publicParamNames.length > 0" class="sealed-params">
+          <span class="sealed-lbl">Exposed parameters:</span>
+          <span v-for="pName in publicParamNames" :key="pName" class="param-chip">{{ pName }}</span>
         </div>
+      </div>
 
-        <template v-for="(item, idx) in artifact.items" :key="idx">
-          <!-- Parameter Item -->
-          <div v-if="item.kind === 'param'" class="row" :class="{ muted: item.muted }">
-            <ToggleSwitch :model-value="!item.muted" :disabled="locked"
-              :title="item.muted ? 'Muted (excluded from tick)' : 'Active'"
-              @update:model-value="item.muted = !$event" />
-            <div class="prio-btns">
-              <button class="btn-prio" :disabled="locked || idx === 0" title="Move up" @click="moveItem(idx, -1)">
-                ↑
-              </button>
-              <button class="btn-prio" :disabled="locked || idx === artifact.items.length - 1" title="Move down"
-                @click="moveItem(idx, 1)">
-                ↓
-              </button>
+      <!-- Normal / Readonly / Partial View -->
+      <template v-else>
+        <!-- Unified Ordered List: Parameters & Blocks -->
+        <div data-tour="artifact-execution" class="exec-section">
+          <div class="sub-header">
+            <span class="sub-label">Execution Order (Top → Bottom)</span>
+            <div v-if="canAddItems" class="inline-add">
+              <button class="btn tiny" @click="addParam">+ Param</button>
+              <template v-if="blueprints.length > 0">
+                <select v-model="selectedBlueprintId" class="select-bp">
+                  <option value="" disabled>Blueprint...</option>
+                  <option v-for="bp in blueprints" :key="bp.id" :value="bp.id">{{ bp.name }}</option>
+                </select>
+                <button class="btn tiny" :disabled="!selectedBlueprintId" @click="addBlockInstance">
+                  + Block
+                </button>
+              </template>
             </div>
-            <!-- Parameter name input -->
-            <input
-              v-model="item.name"
-              class="input-param-name"
-              :class="{ 'input-error': Boolean(getItemNameError(idx)) }"
-              :title="getItemNameError(idx) || 'Unique parameter name'"
-              :disabled="locked"
-              @focus="handleItemNameFocus(idx)"
-              @input="handleItemNameInput(idx)"
-              @blur="handleItemNameBlur(idx)"
-            />
-            <input v-model="item.initial" class="input-init" :disabled="locked" title="Initial (t=0)" />
-            <span class="eq">=</span>
-            <FormulaInput v-model="item.formula" :suggestions="selfSuggestions" placeholder="formula"
-              :disabled="locked" />
-            <button class="btn tiny danger" :disabled="locked" @click="removeItem(idx)">×</button>
           </div>
 
-          <!-- Block Instance Item -->
-          <div v-else class="block-item-wrap" :class="{ muted: item.muted }">
-            <div class="row">
-              <ToggleSwitch :model-value="!item.muted" :disabled="locked"
-                :title="item.muted ? 'Block muted' : 'Block active'" @update:model-value="item.muted = !$event" />
+          <div v-if="artifact.items.length === 0" class="empty-hint">
+            Empty vacuum entity. Add a parameter or block above.
+          </div>
+          <template v-for="(item, idx) in artifact.items" :key="idx">
+            <!-- Parameter Item -->
+            <div v-if="item.kind === 'param'" class="row" :class="{ muted: item.muted }">
+              <ToggleSwitch :model-value="!item.muted" :disabled="isStructLocked && !isCustomAddedItem(item.name)"
+                :title="item.muted ? 'Muted (excluded from tick)' : 'Active'"
+                @update:model-value="item.muted = !$event" />
               <div class="prio-btns">
-                <button class="btn-prio" :disabled="locked || idx === 0" title="Move up" @click="moveItem(idx, -1)">
+                <button class="btn-prio" :disabled="(isStructLocked && !isCustomAddedItem(item.name)) || idx === 0" title="Move up" @click="moveItem(idx, -1)">
                   ↑
                 </button>
-                <button class="btn-prio" :disabled="locked || idx === artifact.items.length - 1" title="Move down"
+                <button class="btn-prio" :disabled="(isStructLocked && !isCustomAddedItem(item.name)) || idx === artifact.items.length - 1" title="Move down"
                   @click="moveItem(idx, 1)">
                   ↓
                 </button>
               </div>
-              <!-- Block instanceName input -->
               <input
-                v-model="item.instanceName"
-                class="input-blk-name"
+                v-model="item.name"
+                class="input-param-name"
                 :class="{ 'input-error': Boolean(getItemNameError(idx)) }"
-                :title="getItemNameError(idx) || 'Unique block instance name'"
-                :disabled="locked"
+                :title="getItemNameError(idx) || 'Unique parameter name'"
+                :disabled="isStructLocked && !isCustomAddedItem(item.name)"
                 @focus="handleItemNameFocus(idx)"
                 @input="handleItemNameInput(idx)"
                 @blur="handleItemNameBlur(idx)"
               />
-              <span class="bp-tag">Block · {{ getBlueprint(item.blueprintId)?.name ?? 'missing' }}</span>
-              <button type="button" class="btn tiny ml-auto" title="Override initial values (t=0) for this instance"
-                @click="toggleBlockInit(idx)">
-                Init {{ expandedBlockInits[idx] ? '▲' : '▼' }}
-              </button>
-              <button class="btn tiny danger" :disabled="locked" @click="removeItem(idx)">×</button>
+              <input
+                v-model="item.initial"
+                class="input-init"
+                :class="{ 'editable-highlight': lockMode === 'partial' && canEditParamInitial(item.name) }"
+                :disabled="!canEditParamInitial(item.name)"
+                title="Initial (t=0)"
+              />
+              <span class="eq">=</span>
+              <FormulaInput
+                v-model="item.formula"
+                :suggestions="selfSuggestions"
+                placeholder="formula"
+                :disabled="!canEditParamFormula(item.name)"
+              />
+              <button class="btn tiny danger" :disabled="isStructLocked && !isCustomAddedItem(item.name)" @click="removeItem(idx)">×</button>
             </div>
 
-            <div v-if="expandedBlockInits[idx]" class="block-overrides">
-              <div v-for="bpParam in getBlueprint(item.blueprintId)?.params ?? []" :key="bpParam.name"
-                class="override-chip">
-                <span class="ov-name">{{ bpParam.name }}:</span>
-                <input :value="item.initialOverrides?.[bpParam.name] ?? ''" :placeholder="String(bpParam.initial)"
-                  class="input-ov" :disabled="locked"
-                  @input="setBlockOverride(item, bpParam.name, ($event.target as HTMLInputElement).value)" />
+            <!-- Block Instance Item -->
+            <div v-else class="block-item-wrap" :class="{ muted: item.muted }">
+              <div class="row">
+                <ToggleSwitch :model-value="!item.muted" :disabled="isStructLocked && !isCustomAddedItem(item.instanceName)"
+                  :title="item.muted ? 'Block muted' : 'Block active'" @update:model-value="item.muted = !$event" />
+                <div class="prio-btns">
+                  <button class="btn-prio" :disabled="(isStructLocked && !isCustomAddedItem(item.instanceName)) || idx === 0" title="Move up" @click="moveItem(idx, -1)">
+                    ↑
+                  </button>
+                  <button class="btn-prio" :disabled="(isStructLocked && !isCustomAddedItem(item.instanceName)) || idx === artifact.items.length - 1" title="Move down"
+                    @click="moveItem(idx, 1)">
+                    ↓
+                  </button>
+                </div>
+                <input
+                  v-model="item.instanceName"
+                  class="input-blk-name"
+                  :class="{ 'input-error': Boolean(getItemNameError(idx)) }"
+                  :title="getItemNameError(idx) || 'Unique block instance name'"
+                  :disabled="isStructLocked && !isCustomAddedItem(item.instanceName)"
+                  @focus="handleItemNameFocus(idx)"
+                  @input="handleItemNameInput(idx)"
+                  @blur="handleItemNameBlur(idx)"
+                />
+                <span class="bp-tag">Block · {{ getBlueprint(item.blueprintId)?.name ?? 'missing' }}</span>
+                <button type="button" class="btn tiny ml-auto" title="Override initial values (t=0) for this instance"
+                  @click="toggleBlockInit(idx)">
+                  Init {{ expandedBlockInits[idx] ? '▲' : '▼' }}
+                </button>
+                <button class="btn tiny danger" :disabled="isStructLocked && !isCustomAddedItem(item.instanceName)" @click="removeItem(idx)">×</button>
+              </div>
+
+              <div v-if="expandedBlockInits[idx]" class="block-overrides">
+                <div v-for="bpParam in getBlueprint(item.blueprintId)?.params ?? []" :key="bpParam.name"
+                  class="override-chip">
+                  <span class="ov-name">{{ bpParam.name }}:</span>
+                  <input :value="item.initialOverrides?.[bpParam.name] ?? ''" :placeholder="String(bpParam.initial)"
+                    class="input-ov" :disabled="!canEditParamInitial(`${item.instanceName}.${bpParam.name}`)"
+                    @input="setBlockOverride(item, bpParam.name, ($event.target as HTMLInputElement).value)" />
+                </div>
               </div>
             </div>
+          </template>
+        </div>
+        <!-- Fields -->
+        <div class="sub-header">
+          <span class="sub-label">Fields (Inflow to targetParam)</span>
+          <button v-if="canEditFields" class="btn tiny" @click="addField">+ Field</button>
+        </div>
+
+        <div v-for="(field, fIdx) in artifact.fields" :key="fIdx" class="field-box" :class="{ muted: field.muted }">
+          <div class="row">
+            <ToggleSwitch :model-value="!field.muted" :disabled="!canEditFields"
+              :title="field.muted ? 'Field muted' : 'Field active'" @update:model-value="field.muted = !$event" />
+            <span class="field-tag">→</span>
+            <input v-model="field.targetParam" class="input-target" placeholder="target" :disabled="!canEditFields" />
+            <FormulaInput v-model="field.formula" :suggestions="fieldSuggestions"
+              placeholder="field formula (self.x, target.x)" :disabled="!canEditFields" />
+            <button class="btn tiny danger" :disabled="!canEditFields" @click="removeField(fIdx)">×</button>
           </div>
-        </template>
-      </div>
-
-      <!-- Fields -->
-      <div class="sub-header">
-        <span class="sub-label">Fields (Inflow to targetParam)</span>
-        <button class="btn tiny" :disabled="locked" @click="addField">+ Field</button>
-      </div>
-
-      <div v-for="(field, fIdx) in artifact.fields" :key="fIdx" class="field-box" :class="{ muted: field.muted }">
-        <div class="row">
-          <ToggleSwitch :model-value="!field.muted" :disabled="locked"
-            :title="field.muted ? 'Field muted' : 'Field active'" @update:model-value="field.muted = !$event" />
-          <span class="field-tag">→</span>
-          <input v-model="field.targetParam" class="input-target" placeholder="target" :disabled="locked" />
-          <FormulaInput v-model="field.formula" :suggestions="fieldSuggestions"
-            placeholder="field formula (self.x, target.x)" :disabled="locked" />
-          <button class="btn tiny danger" :disabled="locked" @click="removeField(fIdx)">×</button>
+          <div v-if="allowCutoff" class="row indent">
+            <span class="cutoff-tag">Cutoff:</span>
+            <FormulaInput v-model="field.cutoffExpr" :suggestions="fieldSuggestions" placeholder="cutoff expr (optional)"
+              :disabled="!canEditFields" />
+            <span>&gt;</span>
+            <input v-model="field.cutoffThreshold" class="input-init" placeholder="max" :disabled="!canEditFields" />
+          </div>
         </div>
-        <div v-if="allowCutoff" class="row indent">
-          <span class="cutoff-tag">Cutoff:</span>
-          <FormulaInput v-model="field.cutoffExpr" :suggestions="fieldSuggestions" placeholder="cutoff expr (optional)"
-            :disabled="locked" />
-          <span>&gt;</span>
-          <input v-model="field.cutoffThreshold" class="input-init" placeholder="max" :disabled="locked" />
-        </div>
-      </div>
 
-      <ArtifactLifecycle :artifact="artifact" :available-template-ids="availableTemplateIds"
-        :self-suggestions="selfSuggestions" :pair-suggestions="fieldSuggestions" :locked="locked" />
+        <ArtifactLifecycle :artifact="artifact" :available-template-ids="availableTemplateIds"
+          :self-suggestions="selfSuggestions" :pair-suggestions="fieldSuggestions" :locked="!canEditLifecycle" />
+      </template>
 
+      <!-- Render outputs & lenses always remain accessible so player can visualize sealed anomalies -->
       <ArtifactOutputs :artifact="artifact" :dimension="dimension" :suggestions="selfSuggestions" :locked="locked" />
     </div>
   </div>
@@ -390,6 +515,11 @@ function handleItemNameBlur(idx: number): void {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.artifact-card.sealed {
+  border-color: #4c1d95;
+  background: #10121d;
 }
 
 .artifact-card.muted>*:not(.art-header) {
@@ -411,12 +541,88 @@ function handleItemNameBlur(idx: number): void {
   margin-bottom: 4px;
 }
 
+.header-left,
 .header-actions,
 .inline-add,
 .row {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.lock-pill {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: bold;
+  letter-spacing: 0.4px;
+}
+
+.lock-pill.sealed {
+  background: rgba(139, 92, 246, 0.2);
+  color: #c4b5fd;
+  border: 1px solid #6d28d9;
+}
+
+.lock-pill.readonly {
+  background: rgba(245, 158, 11, 0.15);
+  color: #fcd34d;
+  border: 1px solid #b45309;
+}
+
+.lock-pill.partial {
+  background: rgba(56, 189, 248, 0.15);
+  color: #7dd3fc;
+  border: 1px solid #0284c7;
+}
+
+.sealed-box {
+  background: #090b10;
+  border: 1px dashed #6d28d9;
+  border-radius: 6px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sealed-title {
+  font-size: 12px;
+  font-weight: bold;
+  color: #c4b5fd;
+}
+
+.sealed-sub {
+  font-size: 11px;
+  color: #94a3b8;
+  line-height: 1.4;
+}
+
+.sealed-params {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.sealed-lbl {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.param-chip {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: #131824;
+  border: 1px solid #334155;
+  color: #38bdf8;
+}
+
+.editable-highlight {
+  border-color: #38bdf8 !important;
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.25);
 }
 
 .indent {

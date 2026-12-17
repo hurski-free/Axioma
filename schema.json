@@ -2,8 +2,8 @@
   "$schema": "https://json-schema.org",
   "title": "Axioma Data Contracts & Templates",
   "notes": [
-    "In TypeScript presets (src/core/analyzer/presets.ts), zone coordinates (x, y, z, radiusSq), initialZoom, and threshold minValue use bigint literals (e.g. 0n, 1600n, 60n).",
-    "In runtime JSON import/export (ArtifactBundle / LibraryBundle), all numbers are standard JSON numbers or numeric strings.",
+    "In TypeScript presets (src/core/analyzer/presets.ts), initialZoom, condition thresholds (minValue, maxValue, pivotValue, minAbsDelta, maxTotalEnergy), and visual projection coordinates use bigint literals (e.g. 0n, 150n, 1690000n).",
+    "In runtime JSON import/export (ArtifactBundle / LibraryBundle / SceneBundle), all numbers are standard JSON numbers or numeric strings.",
     "Lifecycle triggers (conditionExpr) fire strictly when the evaluated arithmetic result is > 0."
   ],
   "artifactBundleTemplate": {
@@ -17,7 +17,9 @@
           "kind": "block",
           "instanceName": "Motion",
           "blueprintId": "bp_harmonic",
-          "initialOverrides": { "x": 80 },
+          "initialOverrides": {
+            "x": 80
+          },
           "muted": false
         },
         {
@@ -60,7 +62,10 @@
             "payloads": [
               {
                 "templateArtifactId": "Quantum",
-                "initBindings": { "x": "self.x", "y": "self.y" }
+                "initBindings": {
+                  "x": "self.x",
+                  "y": "self.y"
+                }
               }
             ],
             "muted": false
@@ -69,7 +74,9 @@
         "absorbs": [
           {
             "id": "capture_quantum",
-            "requiredTargetParams": ["quantumEnergy"],
+            "requiredTargetParams": [
+              "quantumEnergy"
+            ],
             "conditionExpr": "144 - ((self.x - target.x) * (self.x - target.x))",
             "destroySelf": false,
             "absorberEffects": {
@@ -93,56 +100,153 @@
         "id": "bp_harmonic",
         "name": "Harmonic1D",
         "params": [
-          { "name": "vx", "initial": 0, "formula": "vx - (x / 16)" },
-          { "name": "x", "initial": 0, "formula": "x + vx" }
+          {
+            "name": "vx",
+            "initial": 0,
+            "formula": "vx - (x / 16)"
+          },
+          {
+            "name": "x",
+            "initial": 0,
+            "formula": "x + vx"
+          }
         ]
       }
     ],
     "macros": [
       {
         "name": "sq",
-        "args": ["a"],
+        "args": [
+          "a"
+        ],
         "expr": "a * a"
       }
     ]
   },
+  "sceneBundleTemplate": {
+    "version": 1,
+    "kind": "scene_bundle",
+    "meta": {
+      "title": "Custom Universe",
+      "dimension": "2D",
+      "profile": "Axioma_32_64",
+      "allowCutoff": true
+    },
+    "lenses": [
+      "Default",
+      "EnergySpectrum"
+    ],
+    "macros": [],
+    "blueprints": [],
+    "artifacts": []
+  },
   "guidePresetTemplate": {
     "level": {
-      "id": "guide_06_example",
-      "title": "Guide 06: Example Title",
-      "dimension": "1D | 2D | 3D",
+      "id": "guide_08_example",
+      "title": "[Medium] Guide 08: Example Title",
+      "dimension": "1D | 2D",
       "profile": "Axioma_16_32 | Axioma_32_64 | Axioma_64_128 | Axioma_128_256",
       "allowCutoff": false,
-      "maxTicks": 1000,
+      "maxTicks": 250,
       "initialZoom": 1,
-      "lockedArtifacts": [],
+      "locks": {
+        "canAddArtifacts": true,
+        "canRemoveArtifacts": true,
+        "canAddMacros": true,
+        "canAddBlueprints": true,
+        "lockedMacroNames": [],
+        "lockedBlueprintIds": [],
+        "maxArtifacts": 4,
+        "artifacts": [
+          {
+            "artifactId": "SealedSource",
+            "mode": "sealed",
+            "canRemove": false,
+            "hideInitials": true,
+            "hideFormulas": true
+          },
+          {
+            "artifactId": "Probe",
+            "mode": "partial",
+            "canRemove": false,
+            "editableInitials": [
+              "vx",
+              "vy"
+            ],
+            "editableFormulas": [
+              "vy"
+            ],
+            "canAddItems": false,
+            "canEditFields": false,
+            "canEditLifecycle": false
+          }
+        ]
+      },
       "conditions": [
         {
-          "type": "zones_hold",
-          "targetArtifactIds": ["Probe"],
-          "minRequiredCount": 1,
-          "zones": [
-            { "id": "zone_1", "x": 0, "y": 0, "z": 0, "radiusSq": 1600 }
-          ],
-          "holdTicks": 100
-        },
-        {
           "type": "param_threshold",
+          "label": "Reach charge >= 100",
           "artifactId": "Collector",
           "paramName": "charge",
-          "minValue": 60
+          "minValue": 100,
+          "visual": {
+            "shape": "circle",
+            "cx": 180,
+            "cy": 120,
+            "radius": 20
+          }
+        },
+        {
+          "type": "param_range_hold",
+          "label": "Hold temp in [80..120] for 120 ticks",
+          "artifactId": "ReactorCore",
+          "paramName": "temp",
+          "minValue": 80,
+          "maxValue": 120,
+          "holdTicks": 120,
+          "visual": {
+            "shape": "band_y",
+            "min": 80,
+            "max": 120
+          }
+        },
+        {
+          "type": "oscillation",
+          "label": "Complete >= 5 oscillations across 0",
+          "artifactId": "Oscillator",
+          "paramName": "y",
+          "pivotValue": 0,
+          "minCycles": 5,
+          "visual": {
+            "shape": "line_y",
+            "value": 0
+          }
+        },
+        {
+          "type": "param_delta",
+          "label": "Amplitude |Δy| >= 80",
+          "artifactId": "Oscillator",
+          "paramName": "y",
+          "minAbsDelta": 80
         },
         {
           "type": "event_count",
+          "label": "Absorb >= 4 quanta",
           "eventType": "absorbed",
           "actorId": "Collector",
-          "minCount": 10
+          "minCount": 4
         },
         {
           "type": "entity_count",
-          "templateId": "Quantum",
-          "minCount": 20,
-          "holdTicks": 50
+          "label": "Clean universe (pop = 2 for 15 ticks)",
+          "minCount": 2,
+          "maxCount": 2,
+          "holdTicks": 15
+        },
+        {
+          "type": "max_energy",
+          "label": "Total Action Energy <= 3000",
+          "maxTotalEnergy": 3000
         }
       ]
     },

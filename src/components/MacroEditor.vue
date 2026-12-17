@@ -8,6 +8,8 @@ import type { MacroDef } from '../core/types';
 const props = defineProps<{
   macros: MacroDef[];
   locked: boolean;
+  canAdd?: boolean;
+  lockedNames?: string[];
 }>();
 
 const { ask } = useConfirm();
@@ -57,6 +59,11 @@ function handleNameBlur(idx: number): void {
   }
 }
 
+function isMacroLocked(macro: MacroDef): boolean {
+  if (props.locked) return true;
+  return props.lockedNames?.includes(macro.name) ?? false;
+}
+
 async function removeMacro(idx: number): Promise<void> {
   const macro = props.macros[idx];
   if (!macro) return;
@@ -82,23 +89,23 @@ function updateArgs(macro: MacroDef, raw: string): void {
   <section class="panel-section" data-tour="macros-panel">
     <div class="section-header">
       <span class="section-title">Pure Macros (f(args) = expr)</span>
-      <button class="btn tiny" :disabled="locked" @click="addMacro">+ Macro</button>
+      <button class="btn tiny" :disabled="locked || canAdd === false" @click="addMacro">+ Macro</button>
     </div>
 
     <div v-if="macros.length === 0" class="empty-hint">No macros defined.</div>
 
     <div v-for="(macro, idx) in macros" :key="idx" class="macro-row">
       <input v-model="macro.name" class="input-name" :class="{ 'input-error': Boolean(getMacroNameError(idx)) }"
-        :title="getMacroNameError(idx) || 'Unique macro name'" placeholder="name" :disabled="locked"
+        :title="getMacroNameError(idx) || 'Unique macro name'" placeholder="name" :disabled="isMacroLocked(macro)"
         @focus="handleNameFocus(idx)" @input="handleNameInput(idx)" @blur="handleNameBlur(idx)" />
 
       <span>(</span>
       <input :value="macro.args.join(', ')" class="input-args" placeholder="a, b" title="Comma-separated arguments"
-        :disabled="locked" @input="updateArgs(macro, ($event.target as HTMLInputElement).value)" />
+        :disabled="isMacroLocked(macro)" @input="updateArgs(macro, ($event.target as HTMLInputElement).value)" />
       <span>) =</span>
       <input v-model="macro.expr" class="input-expr" placeholder="a * b" title="Pure arithmetic body (+, -, *, /)"
-        :disabled="locked" />
-      <button class="btn tiny danger" :disabled="locked" title="Delete macro" @click="removeMacro(idx)">
+        :disabled="isMacroLocked(macro)" />
+      <button class="btn tiny danger" :disabled="isMacroLocked(macro)" title="Delete macro" @click="removeMacro(idx)">
         ×
       </button>
     </div>

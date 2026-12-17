@@ -74,9 +74,17 @@ function handleSidebarResize(clientX: number): void {
   sidebarWidth.value = Math.min(maxW, Math.max(minW, clientX));
 }
 
-const targetZones = computed(() => {
-  const cond = activeLevel.value.conditions[0];
-  return cond?.type === 'zones_hold' ? cond.zones : [];
+const visualGuides = computed(() => {
+  const items: Array<import('./core/analyzer/level').VisualGuideItem> = [];
+  activeLevel.value.conditions.forEach((cond, idx) => {
+    if ('visual' in cond && cond.visual) {
+      items.push({
+        visual: cond.visual,
+        met: Boolean(sim.conditionProgress.value[idx]?.met),
+      });
+    }
+  });
+  return items;
 });
 
 const allCollapsed = computed(
@@ -89,6 +97,23 @@ const availableTemplateIds = computed(() => {
   return artifacts.value.map((a) => a.id);
 });
 
+const levelLocks = computed(() => activeLevel.value.locks);
+
+const canAddArtifacts = computed(() => {
+  if (sim.isLocked.value) return false;
+  if (levelLocks.value?.canAddArtifacts === false) return false;
+  if (
+    levelLocks.value?.maxArtifacts !== undefined &&
+    artifacts.value.length >= levelLocks.value.maxArtifacts
+  ) {
+    return false;
+  }
+  return true;
+});
+
+function getArtifactLockRule(artifactId: string) {
+  return levelLocks.value?.artifacts?.find((r) => r.artifactId === artifactId);
+}
 
 function loadGuide(guideId: string): void {
   sim.pause();
@@ -165,6 +190,87 @@ async function clearScene(): Promise<void> {
     sceneLenses.value = ['Default'];
     sim.setLens('Default');
     sim.reset();
+  }
+}
+
+function handleExportScene(): void {
+  const bundle = library.buildSceneBundle({
+    title: activeLevel.value.title,
+    dimension: activeLevel.value.dimension,
+    profile: activeLevel.value.profile,
+    allowCutoff: activeLevel.value.allowCutoff,
+    lenses: sceneLenses.value,
+    macros: macros.value,
+    blueprints: blueprints.value,
+    artifacts: artifacts.value,
+  });
+
+  const safeName = activeLevel.value.title
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  const filename = `${safeName || 'axioma_scene'}.axioma.json`;
+
+  const blob = new Blob([JSON.stringify(bundle, null, 2)], {
+    type: 'application/json',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+async function handleImportScene(file: File): Promise<void> {
+  if (sim.isLocked.value) return;
+  try {
+    const text = await file.text();
+    const bundle = library.parseSceneBundle(text);
+
+    if (
+      artifacts.value.length > 0 ||
+      blueprints.value.length > 0 ||
+      macros.value.length > 0
+    ) {
+      const ok = await ask({
+        title: 'Import Scene',
+        message: `Replace current workspace with "${bundle.meta.title}" (${bundle.artifacts.length} artifacts)?`,
+        confirmText: 'Load Scene',
+      });
+      if (!ok) return;
+    }
+
+    sim.pause();
+    mode.value = 'architect';
+    activeLevel.value = {
+      id: 'imported_scene',
+      title: bundle.meta.title,
+      dimension: bundle.meta.dimension,
+      profile: bundle.meta.profile,
+      allowCutoff: bundle.meta.allowCutoff,
+      maxTicks: 10000,
+      conditions: [],
+    };
+    guideDescription.value = `Imported scene: ${bundle.meta.title}`;
+    guideHints.value = [];
+    collapsedMap.value = {};
+
+    sceneLenses.value = bundle.lenses;
+    macros.value = bundle.macros;
+    blueprints.value = bundle.blueprints;
+    artifacts.value = bundle.artifacts;
+    syncAllArtifactsLenses();
+
+    sim.setLens('Default');
+    sim.reset();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    await ask({
+      title: 'Scene Import Error',
+      message: msg,
+      confirmText: 'OK',
+    });
   }
 }
 
@@ -403,6 +509,8 @@ onUnmounted(() => sim.pause());
           @switch-mode="handleSwitchMode"
           @select-guide="loadGuide"
           @update-architect="handleUpdateArchitect"
+          @export-scene="handleExportScene"
+          @import-scene="handleImportScene"
         />
 
         <div class="editor-toolbar">
@@ -423,12 +531,19 @@ onUnmounted(() => sim.pause());
       </div>
 
       <div class="sidebar-scroll">
-        <MacroEditor :macros="macros" :locked="sim.isLocked.value" />
+        <MacroEditor
+          :macros="macros"
+          :locked="sim.isLocked.value"
+          :can-add="levelLocks?.canAddMacros !== false"
+          :locked-names="levelLocks?.lockedMacroNames"
+        />
 
         <BlockLibraryEditor
           :blueprints="blueprints"
           :macros="macros"
           :locked="sim.isLocked.value"
+          :can-add="levelLocks?.canAddBlueprints !== false"
+          :locked-ids="levelLocks?.lockedBlueprintIds"
           @save-blueprint="library.saveBlueprintTemplate"
           @export-blueprint="handleExportJson"
         />
@@ -452,13 +567,14 @@ onUnmounted(() => sim.pause());
             {{ allCollapsed ? 'Expand All' : 'Collapse All' }}
           </button>
           <div class="header-right">
-            <button class="btn tiny primary" :disabled="sim.isLocked.value" data-tour="add-artifact-btn" @click="addArtifact">
+            <button class="btn tiny primary" :disabled="!canAddArtifacts" data-tour="add-artifact-btn" @click="addArtifact">
               + Artifact
             </button>
             <button
               class="btn tiny danger"
               :disabled="
                 sim.isLocked.value ||
+                Boolean(levelLocks) ||
                 (artifacts.length === 0 && blueprints.length === 0 && macros.length === 0)
               "
               @click="clearScene"
@@ -471,7 +587,7 @@ onUnmounted(() => sim.pause());
         <div class="artifacts-list">
           <ArtifactCard
             v-for="(art, idx) in artifacts"
-            :key="`artifact_${idx}`"
+            :key="`${activeLevel.id}_${idx}`"
             :artifact="art"
             :all-artifact-ids="artifacts.map((a) => a.id)"
             :blueprints="blueprints"
@@ -479,6 +595,8 @@ onUnmounted(() => sim.pause());
             :dimension="activeLevel.dimension"
             :allow-cutoff="activeLevel.allowCutoff"
             :locked="sim.isLocked.value"
+            :lock-rule="getArtifactLockRule(art.id)"
+            :can-remove="levelLocks?.canRemoveArtifacts !== false"
             :collapsed="Boolean(collapsedMap[art.id])"
             :available-template-ids="availableTemplateIds"
             @remove="removeArtifact(idx)"
@@ -500,7 +618,8 @@ onUnmounted(() => sim.pause());
       :backend="sim.backend.value"
       :wasm-available="sim.wasmAvailable.value"
       :points="sim.renderPoints.value"
-      :zones="targetZones"
+      :guides="visualGuides"
+      :conditions="sim.conditionProgress.value"
       :dimension="activeLevel.dimension"
       :tick="sim.tick.value"
       :max-ticks="activeLevel.maxTicks"

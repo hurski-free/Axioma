@@ -14,7 +14,7 @@
       "frontend": "Vue 3 (Composition API) + TypeScript + Vite — acts strictly as a thin UI wrapper for editing, modals, and telemetry display.",
       "computeCore": "Dual-backend stack bytecode VM (8 opcodes: PUSH_CONST, PUSH_SELF_PREV, PUSH_SELF_CURR, PUSH_OTHER, ADD, SUB, MUL, DIV) supporting both a reference TypeScript BigInt engine (JsAxiomaVM) and a standalone C-compiled WebAssembly engine (WasmAxiomaVM -> public/core.wasm) with zero-branch specialized kernels per bit-width profile.",
       "memoryLayout": "Pure SoA (Structure of Arrays) per-slot contiguous memory pools storing EXCLUSIVELY actual user-defined parameters (slots 0..K) with deterministic reverse Swap & Pop compaction and zero per-tick heap allocations.",
-      "renderer": "Isolated Canvas 2D renderer (src/renderer/canvas2d.ts) reading projected coordinates [x, y, z] and active lens RGB [r, g, b], supporting exact BigInt zoom scales from 1 to 10^38."
+      "renderer": "Isolated Canvas 2D renderer (src/renderer/canvas2d.ts) reading projected coordinates [x, y, z] and active lens RGB [r, g, b], supporting exact BigInt zoom scales from 1 to 10^38, configurable trajectory trails (Trails), and parametric condition projections."
     }
   },
   "quantizationProfiles": {
@@ -27,7 +27,7 @@
         "storageRange": "[-32,768 .. 32,767] (int16_t)",
         "computeRange": "[-2.14e9 .. 2.14e9] (int32_t)",
         "performanceProfile": "Fastest (~5.8x faster than JS BigInt, lowest L1/L2 cache footprint at 2 bytes/slot).",
-        "useCase": "1D circuits, ultra-fast micro-worlds, swarms of 50k+ particles, introductory guide levels."
+        "useCase": "1D circuits, ultra-fast micro-worlds, swarms of 50k+ particles, introductory and medium guide levels."
       },
       {
         "id": "Axioma_32_64",
@@ -52,22 +52,21 @@
         "storageBits": 128,
         "computeBits": 256,
         "storageRange": "[-1.70e38 .. 1.70e38] (__int128)",
-        "computeRange": "[-5.78e76 .. 5.78e76] (custom pointer-based i256_t)",
-        "performanceProfile": "Extreme precision (~2.6x faster than JS BigInt on cosmological 10^30+ numbers with zero GC spikes; higher per-op cost on small numbers due to 256-bit multi-word arithmetic).",
+        "computeRange": "[-5.78e76 .. 5.78e76] (pointer-based i256_t with 128-bit fast-paths)",
+        "performanceProfile": "Extreme precision (~2.6x faster than JS BigInt on cosmological 10^30+ numbers with zero GC spikes; higher per-op cost on small numbers due to multi-word arithmetic).",
         "useCase": "Extreme cosmology, Stefan-Boltzmann law (T^4), bridges between micro and macro scales."
       }
     ],
-    "overflowBehavior": "Parameter memory between ticks is strictly clamped to N bits (saturation limit / singularity). Within a tick, the formula stack evaluates in 2N bits, and the AST optimizer hoists multiplications ahead of divisions: (a / b) * c => (a * c) / b (except when divisor and multiplier are identical numeric constants, preserving integer remainder quantization)."
+    "overflowBehavior": "Parameter memory between ticks is strictly clamped to N bits (saturation limit / singularity). Within a tick, the formula stack evaluates in 2N bits. The AST optimizer performs strictly semantics-preserving constant folding (e.g. 1 + 100 => 101, 10 / 3 => 3) without reordering integer divisions so floor-truncation tricks remain exact."
   },
   "corePrimitives": {
     "spaceDimensions": [
       "1D",
-      "2D",
-      "3D"
+      "2D"
     ],
     "renderBindingsAndLenses": {
       "projectionArchitecture": "The SoA buffer holds no system coordinate or color slots. Each artifact defines output projection formulas for coordinates [x, y, z], while 'Scientific Lens' profiles (including 'Default') are managed globally at the scene level via LensManager. Inside each artifact, users configure [r, g, b] formulas and a non-destructive Mute toggle per lens.",
-      "visibilityAndCost": "If R, G, B evaluate to 0 in the active lens (or the lens is muted on that artifact), the artifact is invisible ('dark matter'). Active lens evaluation runs solely during frame rendering and incurs zero simulation action energy."
+      "visibilityAndCost": "If R, G, B evaluate to 0 in the active lens (or the lens is muted on that artifact), the artifact is invisible ('dark matter'). Active lens evaluation and trajectory trail history run solely during frame rendering and incur zero simulation action energy."
     },
     "artifact": {
       "description": "Fundamental entity instantiated from empty vacuum (items: [], fields: []).",
@@ -82,8 +81,8 @@
     "engineeringLibrary": {
       "macros": "User-defined pure functions f(arg1, arg2, ...) using pure arithmetic (+, -, *, /). Inlined by the compiler directly into the 2N compute stack of calling formulas.",
       "blocks": "Pure encapsulated parameter groups with tick memory (no input or output ports). A block instance flattens into 'InstanceName.paramName' slots, supports per-instance t=0 overrides (initialOverrides), and is open for direct reading and field inflow.",
-      "localStorageAndJson": "Persistent browser localStorage library for Artifact templates and Block blueprints with full JSON Export/Import.",
-      "selfContainedBundles": "Strict self-containment principle: block blueprints and macros are embedded directly inside each simulation scene and exported artifact JSON bundle. This allows local per-scene tuning of blocks without mutating library originals and guarantees 100% offline portability without external network dependencies."
+      "localStorageAndJson": "Persistent browser localStorage library for Artifact templates and Block blueprints, plus full JSON Export/Import for both individual ArtifactBundles and complete SceneBundles (.axioma.json).",
+      "selfContainedBundles": "Strict self-containment principle: block blueprints, macros, and global lenses are embedded directly inside each simulation scene and exported JSON bundle for 100% offline portability."
     },
     "fields": {
       "description": "Macro-optimization of discrete carrier flux. Defines an arithmetic influence function on targetParam of other artifacts (exposes owner's self.<param> and receiver's target.<param>; distance metrics are defined by the user).",
@@ -99,13 +98,17 @@
   "simulationLifecycle": {
     "designPhase_t0": "Editing formulas (with IDE autocomplete, silent syntax validation while typing, and an expanded multi-line modal editor), parameter/block priority, coordinate bindings, lenses, lifecycle rules, and activity toggles (Toggle/Mute) with live canvas preview.",
     "compileStep": "Upon pressing 'Run' or 'Step', muted items are stripped (while start-muted scene artifacts remain registered as self-contained Spawn templates), macros are inlined, blocks flatten into SoA slots, and bytecode is generated for physics, lenses, and lifecycle rules.",
-    "runPhase_t1_to_T": "Complete lock on any changes to formulas, parameters, and lens definitions (honest experiment). Only switching between pre-defined 'Scientific Lenses', camera pan/zoom, inspecting telemetry charts, and resetting to t=0 are permitted."
+    "runPhase_t1_to_T": "Complete lock on any changes to formulas, parameters, and lens definitions (honest experiment). Only switching between pre-defined 'Scientific Lenses', toggling trajectory trails, camera pan/zoom, inspecting telemetry charts, and resetting to t=0 are permitted."
   },
   "modesAndArchitecture": {
-    "modes": "Unrestricted switching between 'Guide Levels' (interactive onboarding into physics and engine mechanics with formula hints and pre-configured initialZoom) and 'Architect Sandbox' (free configuration of 1D/2D/3D, profile Axioma_N_2N, and allowCutoff), plus a 13-step interactive Onboarding Tour with multi-zone clip-path cutouts and action-gated progression.",
-    "scoringMetric": "Action Energy (Principle of Least Action) — computed via an O(1) formula at the end of each tick based on active operations, field evaluations, lifecycle checks, and spawns (lenses are free).",
+    "modes": "Unrestricted switching between 'Guide Levels' (7 structured puzzles tagged [Easy], [Medium], [Hard] featuring granular LevelLocks, Black Box sealed anomalies, and live HUD objective progress bars) and 'Architect Sandbox' (free configuration of 1D/2D space, profile Axioma_N_2N, allowCutoff, and full SceneBundle export/import), plus a 13-step interactive Onboarding Tour.",
+    "levelAnalyzerAndLocks": {
+      "conditions": "Evaluates pure parameter and event contracts independent of rendering: param_threshold, param_range_hold, oscillation, param_delta, event_count, entity_count, and max_energy, with optional canvas visual projections (line_x, line_y, band_x, band_y, circle, ring, ellipse_ring).",
+      "locks": "Granular level constraints supporting readonly artifacts, sealed Black Box anomalies (hiding internal equations while keeping lenses accessible), partial parameter editing (editableInitials, editableFormulas, canAddItems), and preset macro/blueprint protection."
+    },
+    "scoringMetric": "Action Energy (Principle of Least Action) — computed via an O(1) formula at the end of each tick based on active operations, field evaluations, lifecycle checks, and spawns (lenses and trails are free).",
     "currentCodebaseStructure": {
-      "core": "src/core/{types, parser, compiler, vm/{types, stack, js-vm, wasm-vm, index}, analyzer}",
+      "core": "src/core/{types, parser, compiler, vm/{types, stack, js-vm, wasm-vm, index}, analyzer/{level, index, presets}}",
       "wasmCore": "src/wasm/{vm_types.h, int256.h, vm_kernel.inc, core.c} -> public/core.wasm",
       "renderer": "src/renderer/canvas2d.ts",
       "composables": "src/composables/{useSimulation.ts, useLibrary.ts, useConfirm.ts, useAutoComplete.ts, useFormulaModal.ts, useOnboarding.ts}",
@@ -113,8 +116,8 @@
     }
   },
   "nextSteps": [
-    "1. Add true 3D perspective projection and camera rotation (yaw/pitch) to the renderer when dimension === '3D'.",
-    "2. Display real-time VictoryCondition progress indicators (holdTicks bars, event counters, threshold values) in the viewport HUD.",
-    "3. Expand built-in guide levels (multi-register logic gates, wave interference, annihilation, 3D orbital mechanics)."
+    "1. Add a WebGL2 instanced particle renderer and dynamic SoA cell pool in core.wasm to scale swarms to hundreds of thousands of particles at 60 FPS.",
+    "2. Add 3D perspective projection and camera rotation (yaw/pitch) to re-enable 3D space mode.",
+    "3. Expand [Hard] guide levels (resonance cascades with cutoff, multi-register arithmetic logic circuits, and multi-body Black Box puzzles)."
   ]
 }

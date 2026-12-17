@@ -16,11 +16,14 @@ const props = defineProps<{
 }>();
 
 const showHints = ref(false);
+const sceneFileInput = ref<HTMLInputElement | null>(null);
 
 const emit = defineEmits<{
   switchMode: [mode: 'guide' | 'architect'];
   selectGuide: [guideId: string];
   updateArchitect: [patch: { dimension?: Dimension; profile?: ProfileId; allowCutoff?: boolean }];
+  exportScene: [];
+  importScene: [file: File];
 }>();
 
 const profiles: ProfileId[] = ['Axioma_16_32', 'Axioma_32_64', 'Axioma_64_128', 'Axioma_128_256'];
@@ -30,6 +33,19 @@ const dimensions: Dimension[] = ['1D', '2D'];
 function onGuideChange(e: Event): void {
   const val = (e.target as HTMLSelectElement).value;
   if (val) emit('selectGuide', val);
+}
+
+function triggerSceneImport(): void {
+  sceneFileInput.value?.click();
+}
+
+function onSceneFileChange(e: Event): void {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (file) {
+    emit('importScene', file);
+    input.value = '';
+  }
 }
 </script>
 
@@ -52,6 +68,32 @@ function onGuideChange(e: Event): void {
       >
         Architect Sandbox
       </button>
+      <div class="scene-io-btns">
+        <input
+          ref="sceneFileInput"
+          type="file"
+          accept=".json,application/json"
+          style="display: none"
+          @change="onSceneFileChange"
+        />
+        <button
+          type="button"
+          class="io-btn"
+          title="Export entire scene to JSON"
+          @click="emit('exportScene')"
+        >
+          ⬇ Export
+        </button>
+        <button
+          type="button"
+          class="io-btn"
+          title="Import full scene from JSON"
+          :disabled="props.locked"
+          @click="triggerSceneImport"
+        >
+          ⬆ Import
+        </button>
+      </div>
     </div>
 
     <!-- Guide Mode Selector -->
@@ -246,4 +288,35 @@ function onGuideChange(e: Event): void {
   color: #cbd5e1;
   line-height: 1.4;
 }
+
+.scene-io-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  background: #090b10;
+  border-left: 1px solid #1e293b;
+}
+
+.io-btn {
+  background: #131824;
+  border: 1px solid #334155;
+  color: #cbd5e1;
+  font-family: inherit;
+  font-size: 10px;
+  padding: 3px 6px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.io-btn:hover:not(:disabled) {
+  border-color: #38bdf8;
+  color: #38bdf8;
+}
+
+.io-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 </style>

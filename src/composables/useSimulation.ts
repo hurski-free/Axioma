@@ -4,7 +4,7 @@
 
 import { ref, shallowRef, type Ref } from 'vue';
 import type { TickRecord } from '../components/StatisticsModal.vue';
-import { LevelAnalyzer, type ExperimentStatus } from '../core/analyzer';
+import { type ConditionProgress, LevelAnalyzer, type ExperimentStatus } from '../core/analyzer';
 import type { LevelSpec } from '../core/analyzer/level';
 import { compileWorld } from '../core/compiler';
 import type { ArtifactSpec, BlockBlueprint, MacroDef } from '../core/types';
@@ -13,6 +13,7 @@ import {
   preloadWasmCore,
   type IAxiomaVM,
   type RenderPoint,
+  type TickEvent,
   type VMBackend,
 } from '../core/vm';
 
@@ -33,6 +34,7 @@ export function useSimulation(
   const compileError = ref<string | null>(null);
   const renderPoints = ref<RenderPoint[]>([]);
   const tickRecords = shallowRef<TickRecord[]>([]);
+  const conditionProgress = ref<ConditionProgress[]>([]);
 
   let vm: IAxiomaVM | null = null;
   let analyzer: LevelAnalyzer | null = null;
@@ -67,8 +69,21 @@ export function useSimulation(
       tick.value = 0;
       totalEnergy.value = '0';
       status.value = 'running';
-      tickRecords.value = [];
+      tickRecords.value = new Array<TickRecord>();
+
       syncPoints();
+
+      const telemetry = vm.getTelemetry();
+      const initEval = analyzer.evaluate(
+        0,
+        0n,
+        renderPoints.value,
+        telemetry.slotBuffers,
+        telemetry.paramNameToSlot,
+        new Array<TickEvent>()
+      );
+      conditionProgress.value = initEval.progress;
+
       return true;
     } catch (err) {
       if (!silentErrors) {
@@ -107,12 +122,15 @@ export function useSimulation(
       telemetry.totalEnergy,
       points,
       telemetry.slotBuffers,
-      telemetry.paramNameToSlot
+      telemetry.paramNameToSlot,
+      telemetry.events,
     );
 
     tick.value = evalRes.tick;
     totalEnergy.value = evalRes.totalEnergy.toString();
     status.value = evalRes.status;
+
+    conditionProgress.value = evalRes.progress;
 
     if (evalRes.status !== 'running') {
       pause();
@@ -172,6 +190,7 @@ export function useSimulation(
     compileError,
     renderPoints,
     tickRecords,
+    conditionProgress,
     clearRecords,
     init,
     start,

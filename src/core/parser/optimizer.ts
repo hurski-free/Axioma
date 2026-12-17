@@ -1,16 +1,13 @@
 /**
- * AST transformation pass: inlines user-defined pure macros and hoists
- * multiplications ahead of integer divisions to preserve precision in 2N compute registers.
+ * AST transformation pass: inlines user-defined pure macros and performs
+ * semantics-preserving constant folding (e.g. 1 + 100 => 101, 10 / 3 => 3)
+ * without reordering integer divisions.
  */
 
 import type { MacroDef } from '../types';
 import { type ASTNode, parseExpr } from './ast';
 
 const MAX_MACRO_DEPTH = 32;
-
-function isSameNumericConstant(a: ASTNode, b: ASTNode): boolean {
-  return a.type === 'num' && b.type === 'num' && a.val === b.val;
-}
 
 export function resolveAndOptimizeAST(
   node: ASTNode,
@@ -55,27 +52,24 @@ export function resolveAndOptimizeAST(
   const left = resolveAndOptimizeAST(node.left, macros, substitutions, depth);
   const right = resolveAndOptimizeAST(node.right, macros, substitutions, depth);
 
-  if (node.op === '*') {
-    // Hoist multiplication before division: (a / b) * c => (a * c) / b
-    // Skip when b and c are identical constants to preserve integer quantization patterns
-    if (left.type === 'bin' && left.op === '/' && !isSameNumericConstant(left.right, right)) {
-      return {
-        type: 'bin',
-        op: '/',
-        left: { type: 'bin', op: '*', left: left.left, right },
-        right: left.right,
-      };
+  // Constant folding for exact integer arithmetic
+  if (left.type === 'num' && right.type === 'num') {
+    let val = 0n;
+    switch (node.op) {
+      case '+':
+        val = left.val + right.val;
+        break;
+      case '-':
+        val = left.val - right.val;
+        break;
+      case '*':
+        val = left.val * right.val;
+        break;
+      case '/':
+        val = right.val === 0n ? 0n : left.val / right.val;
+        break;
     }
-
-    // Symmetric case: c * (a / b) => (c * a) / b
-    if (right.type === 'bin' && right.op === '/' && !isSameNumericConstant(right.right, left)) {
-      return {
-        type: 'bin',
-        op: '/',
-        left: { type: 'bin', op: '*', left, right: right.left },
-        right: right.right,
-      };
-    }
+    return { type: 'num', val };
   }
 
   return { type: 'bin', op: node.op, left, right };

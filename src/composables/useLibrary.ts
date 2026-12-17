@@ -4,7 +4,22 @@
  */
 
 import { ref, watch } from 'vue';
-import type { ArtifactSpec, BlockBlueprint, MacroDef } from '../core/types';
+import type { ArtifactSpec, BlockBlueprint, Dimension, MacroDef, ProfileId } from '../core/types';
+
+export interface SceneBundle {
+  version: 1;
+  kind: 'scene_bundle';
+  meta: {
+    title: string;
+    dimension: Dimension;
+    profile: ProfileId;
+    allowCutoff: boolean;
+  };
+  lenses: string[];
+  macros: MacroDef[];
+  blueprints: BlockBlueprint[];
+  artifacts: ArtifactSpec[];
+}
 
 export interface LibraryBundle {
   version: 1;
@@ -90,6 +105,78 @@ export function useLibrary() {
     } else {
       savedMacros.value.push(clone);
     }
+  }
+
+  function buildSceneBundle(payload: {
+    title: string;
+    dimension: Dimension;
+    profile: ProfileId;
+    allowCutoff: boolean;
+    lenses: string[];
+    macros: MacroDef[];
+    blueprints: BlockBlueprint[];
+    artifacts: ArtifactSpec[];
+  }): SceneBundle {
+    return {
+      version: 1,
+      kind: 'scene_bundle',
+      meta: {
+        title: payload.title,
+        dimension: payload.dimension,
+        profile: payload.profile,
+        allowCutoff: payload.allowCutoff,
+      },
+      lenses: JSON.parse(JSON.stringify(payload.lenses)),
+      macros: JSON.parse(JSON.stringify(payload.macros)),
+      blueprints: JSON.parse(JSON.stringify(payload.blueprints)),
+      artifacts: JSON.parse(JSON.stringify(payload.artifacts)),
+    };
+  }
+
+  function parseSceneBundle(rawText: string): SceneBundle {
+    const data = JSON.parse(rawText) as Partial<SceneBundle>;
+    if (data.version !== 1 || data.kind !== 'scene_bundle') {
+      throw new Error('Invalid file format: expected Axioma SceneBundle (v1)');
+    }
+    if (!data.meta || !Array.isArray(data.artifacts)) {
+      throw new Error('Corrupted SceneBundle: missing meta or artifacts list');
+    }
+
+    const validDims: Dimension[] = ['1D', '2D', '3D'];
+    const validProfiles: ProfileId[] = [
+      'Axioma_16_32',
+      'Axioma_32_64',
+      'Axioma_64_128',
+      'Axioma_128_256',
+    ];
+
+    const dimension: Dimension = validDims.includes(data.meta.dimension)
+      ? data.meta.dimension
+      : '2D';
+    const profile: ProfileId = validProfiles.includes(data.meta.profile)
+      ? data.meta.profile
+      : 'Axioma_32_64';
+
+    const lenses =
+      Array.isArray(data.lenses) && data.lenses.length > 0 ? data.lenses : ['Default'];
+    if (!lenses.includes('Default')) {
+      lenses.unshift('Default');
+    }
+
+    return {
+      version: 1,
+      kind: 'scene_bundle',
+      meta: {
+        title: String(data.meta.title || 'Imported Universe'),
+        dimension,
+        profile,
+        allowCutoff: Boolean(data.meta.allowCutoff),
+      },
+      lenses,
+      macros: Array.isArray(data.macros) ? data.macros : [],
+      blueprints: Array.isArray(data.blueprints) ? data.blueprints : [],
+      artifacts: data.artifacts,
+    };
   }
 
   function buildSelfContainedArtifactBundle(
@@ -201,6 +288,8 @@ export function useLibrary() {
     saveBlueprintTemplate,
     removeBlueprintTemplate,
     saveMacroTemplate,
+    buildSceneBundle,
+    parseSceneBundle,
     buildSelfContainedArtifactBundle,
     exportToJson,
     importFromJson,
